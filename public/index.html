@@ -48,6 +48,15 @@
   .kuaishou:hover { background: #ff4906; border-color: #ff4906; }
   .deepseek:hover { background: #4d6bfe; border-color: #4d6bfe; }
   .chat:hover { background: #0f9d8a; border-color: #0f9d8a; }
+  .pvz-row { margin-top: 18px; }
+  .pvz-btn {
+    display: flex; width: 100%; align-items: center; justify-content: center; gap: 8px;
+    padding: 13px 20px; border: 1px solid rgba(255,255,255,0.28); border-radius: 12px;
+    color: #fff; background: rgba(46,125,50,0.78); text-decoration: none;
+    font-size: 15px; font-weight: 700; transition: all 0.25s ease;
+  }
+  .pvz-btn:hover { background: #388e3c; transform: translateY(-2px); box-shadow: 0 10px 20px rgba(0,0,0,0.25); }
+  .pvz-btn:active { transform: translateY(-1px); }
 
   .modal-mask {
     position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
@@ -102,6 +111,9 @@
       <a class="quick-btn kuaishou" href="https://www.kuaishou.com"><span class="icon">🎬</span>快手</a>
       <a class="quick-btn deepseek" href="https://chat.deepseek.com"><span class="icon">🤖</span>DeepSeek</a>
     </div>
+    <div class="pvz-row">
+      <a class="pvz-btn" href="./pvz/pvz.html">植物大战僵尸：年度版</a>
+    </div>
   </div>
 
   <div class="modal-mask" id="featureModal" role="dialog" aria-modal="true" aria-labelledby="featureModalTitle">
@@ -111,6 +123,17 @@
       <p>现在可以通过首页的「聊天室」快捷入口进入聊天室了。</p>
       <div class="modal-actions">
         <button class="btn-stay" id="featureModalDismiss">知道了</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-mask" id="pvzFeatureModal" role="dialog" aria-modal="true" aria-labelledby="pvzFeatureModalTitle">
+    <div class="modal-card">
+      <div class="modal-icon">🌱🧟</div>
+      <h2 id="pvzFeatureModalTitle">新功能上线：植物大战僵尸：年度版</h2>
+      <p>现在可以通过首页第二行的快捷入口畅玩植物大战僵尸：年度版了。</p>
+      <div class="modal-actions">
+        <button class="btn-stay" id="pvzFeatureModalDismiss">知道了</button>
       </div>
     </div>
   </div>
@@ -132,22 +155,36 @@
   const goBtn = document.getElementById('goBtn');
   const modalMask = document.getElementById('modalMask');
   const featureModal = document.getElementById('featureModal');
+  const pvzFeatureModal = document.getElementById('pvzFeatureModal');
   const stayBtn = document.getElementById('stayBtn');
   const leaveBtn = document.getElementById('leaveBtn');
   const STORAGE_KEY = 'nav_last_url';
   const FEATURE_NOTICE_KEY = 'nav_chat_feature_notice_seen';
+  const PVZ_FEATURE_NOTICE_KEY = 'nav_pvz_feature_notice_seen';
 
   let leaving = false;
 
   const saved = sessionStorage.getItem(STORAGE_KEY);
   if (saved) input.value = saved;
 
+  const showPvzFeatureNotice = () => {
+    if (localStorage.getItem(PVZ_FEATURE_NOTICE_KEY)) return;
+    pvzFeatureModal.classList.add('show');
+    localStorage.setItem(PVZ_FEATURE_NOTICE_KEY, '1');
+  };
+
   if (!localStorage.getItem(FEATURE_NOTICE_KEY)) {
     featureModal.classList.add('show');
     localStorage.setItem(FEATURE_NOTICE_KEY, '1');
+  } else {
+    showPvzFeatureNotice();
   }
   document.getElementById('featureModalDismiss').addEventListener('click', () => {
     featureModal.classList.remove('show');
+    showPvzFeatureNotice();
+  });
+  document.getElementById('pvzFeatureModalDismiss').addEventListener('click', () => {
+    pvzFeatureModal.classList.remove('show');
   });
 
   // 初始历史：E0（本页）← E1（哨兵）

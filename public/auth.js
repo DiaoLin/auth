@@ -39,6 +39,44 @@
   var stopped = false;
   var revokedShown = false;
   var bannedShown = false;
+  var networkOverlay = null;
+  var networkFailureShown = false;
+  var networkRecoveryTimer = null;
+  var backInterceptionInstalled = false;
+  var backGuardActive = false;
+  var backListenersInstalled = false;
+  var retryCount = 3;
+  var retryDelay = 1500;
+
+  function onPopStateBack() {
+    if (backGuardActive) {
+      try { history.pushState({ __tokenGuardBack: true }, '', location.href); } catch (e) {}
+    }
+  }
+
+  function onHashChangeBack() {
+    if (backGuardActive) {
+      try { history.pushState({ __tokenGuardBack: true }, '', location.href); } catch (e) {}
+    }
+  }
+
+  function onKeyDownBack(e) {
+    if (!backGuardActive) return;
+    if (e.key === 'BrowserBack' || e.key === 'Backspace' ||
+        (e.altKey && e.key === 'ArrowLeft') || e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
+      try { history.pushState({ __tokenGuardBack: true }, '', location.href); } catch (err) {}
+    }
+  }
+
+  function onBeforeUnloadBack(e) {
+    if (!backGuardActive) return;
+    e.preventDefault();
+    e.returnValue = '';
+    return '';
+  }
 
   function getToken() {
     try { return localStorage.getItem(TOKEN_KEY); } catch (e) { return null; }
@@ -65,6 +103,42 @@
           } catch (e) {}
         });
       } catch (e) {}
+    }
+
+    function unmuteAll() {
+      window.__tokenGuardMuted = false;
+
+      try {
+        document.documentElement.style.overflow = '';
+        document.body.style.overflow = '';
+      } catch (e) {}
+
+      function unmuteMedia(root) {
+        try {
+          root.querySelectorAll('audio, video').forEach(function (el) {
+            try {
+              el.muted = false;
+              el.volume = 1;
+            } catch (e) {}
+          });
+        } catch (e) {}
+      }
+
+      unmuteMedia(document);
+      try {
+        document.querySelectorAll('iframe').forEach(function (frame) {
+          try {
+            var inner = frame.contentDocument;
+            if (inner) unmuteMedia(inner);
+          } catch (e) {}
+        });
+      } catch (e) {}
+
+      audioContexts.forEach(function (ctx) {
+        try {
+          if (ctx.state === 'suspended' && ctx.resume) ctx.resume();
+        } catch (e) {}
+      });
     }
 
     function muteFrames(doc) {
@@ -107,6 +181,96 @@
       document.documentElement.style.overflow = 'hidden';
       document.body.style.overflow = 'hidden';
     } catch (e) {}
+  }
+
+  function ensureNetworkOverlay() {
+    if (networkOverlay) return networkOverlay;
+
+    networkOverlay = document.createElement('div');
+    networkOverlay.id = '__token_guard_network_overlay';
+    networkOverlay.style.cssText =
+      'position:fixed;inset:0;display:none;align-items:center;justify-content:center;' +
+      'background:#0b0f1a;z-index:2147483647;padding:24px;text-align:center;' +
+      'font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;color:#e8ecf5;';
+
+    var box = document.createElement('div');
+    box.style.cssText =
+      'width:min(420px,90vw);padding:28px 24px;border-radius:16px;' +
+      'background:#141a26;border:1px solid rgba(255,255,255,.18);' +
+      'box-shadow:0 24px 60px rgba(0,0,0,.8);';
+    var title = document.createElement('h2');
+    title.textContent = '连接到服务器失败';
+    title.style.cssText = 'margin:0 0 14px;font-size:20px;color:#ff8f8f;';
+    var detail = document.createElement('p');
+    detail.style.cssText = 'margin:0;color:#cbd5e8;font-size:14px;line-height:1.7;';
+    detail.textContent = '正在后台重新检查连接，恢复后将继续使用当前页面。';
+    box.appendChild(title);
+    box.appendChild(detail);
+    networkOverlay.appendChild(box);
+    document.body.appendChild(networkOverlay);
+    return networkOverlay;
+  }
+
+  function guardHistoryBack() {
+    if (backGuardActive) return;
+    backGuardActive = true;
+    try {
+      history.replaceState({ __tokenGuardBack: true }, '', location.href);
+      history.pushState({ __tokenGuardBack: true }, '', location.href);
+    } catch (e) {}
+
+    if (!backListenersInstalled) {
+      window.addEventListener('popstate', onPopStateBack);
+      window.addEventListener('hashchange', onHashChangeBack);
+      document.addEventListener('keydown', onKeyDownBack, true);
+      window.addEventListener('beforeunload', onBeforeUnloadBack);
+      backListenersInstalled = true;
+    }
+  }
+
+  function installBackInterception() {
+    backInterceptionInstalled = true;
+    guardHistoryBack();
+  }
+
+  function disableBackInterception() {
+    backGuardActive = false;
+    if (backListenersInstalled) {
+      window.removeEventListener('popstate', onPopStateBack);
+      window.removeEventListener('hashchange', onHashChangeBack);
+      document.removeEventListener('keydown', onKeyDownBack, true);
+      window.removeEventListener('beforeunload', onBeforeUnloadBack);
+      backListenersInstalled = false;
+    }
+  }
+
+  function showNetworkFailure() {
+    if (networkFailureShown) return;
+    networkFailureShown = true;
+    stop();
+    muteAll();
+    installBackInterception();
+    ensureNetworkOverlay().style.display = 'flex';
+    startNetworkRecovery();
+  }
+
+  function startNetworkRecovery() {
+    if (networkRecoveryTimer) return;
+    networkRecoveryTimer = setInterval(function () {
+      if (!networkFailureShown) return;
+      checkOnce().then(function (status) {
+        if (status === 'ok') {
+          clearInterval(networkRecoveryTimer);
+          networkRecoveryTimer = null;
+          networkFailureShown = false;
+          if (networkOverlay) networkOverlay.style.display = 'none';
+          unmuteAll();
+          disableBackInterception();
+          stopped = false;
+          connectSSE();
+        }
+      });
+    }, 3000);
   }
 
   function buildOverlay(id, title, bodyText, withButton) {
@@ -198,6 +362,7 @@
     revokedShown = true;
     stop();
     muteAll();
+    installBackInterception();
     var el = ensureRevokedOverlay();
     document.getElementById('__token_guard_overlay_reason').textContent = reason || '原因未给出';
     el.style.display = 'flex';
@@ -208,6 +373,7 @@
     bannedShown = true;
     stop();
     muteAll();
+    installBackInterception();
     var el = ensureBannedOverlay();
     document.getElementById('__token_guard_ban_overlay_reason').textContent = reason || '原因未给出';
     var timeEl = document.getElementById('__token_guard_ban_overlay_time');
@@ -218,7 +384,7 @@
     el.style.display = 'flex';
   }
 
-  async function initialCheck() {
+  async function checkOnce() {
     var token = getToken();
     if (!token) { goCheck(); return false; }
 
@@ -232,28 +398,48 @@
         credentials: 'include',
         cache: 'no-store'
       });
-      if (!res.ok) return true; // 网络错误，交给 SSE 兜底
-      var data = await res.json();
+      if (!res.ok) return 'retry';
+      var data;
+      try {
+        data = await res.json();
+      } catch (e) {
+        return 'retry';
+      }
 
       if (data.banned === true) {
         showBanned(data.reason, data.ban_until);
-        return false;
+        return 'banned';
       }
       if (data.revoked === true) {
         clearToken();
         showRevoked(data.reason);
-        return false;
+        return 'revoked';
       }
       if (data.valid === false) {
         clearToken();
         stop();
+        installBackInterception();
         goCheck();
-        return false;
+        return 'invalid';
       }
-      return true;
+      return data.valid === true ? 'ok' : 'retry';
     } catch (e) {
-      return true;
+      return 'retry';
     }
+  }
+
+  async function initialCheck() {
+    var status = await checkOnce();
+    if (status === 'ok' || status === 'banned' || status === 'revoked' || status === 'invalid') {
+      return status;
+    }
+
+    for (var i = 0; i < retryCount; i++) {
+      await new Promise(function (resolve) { setTimeout(resolve, retryDelay); });
+      status = await checkOnce();
+      if (status !== 'retry') break;
+    }
+    return status;
   }
 
   function connectSSE() {
@@ -281,6 +467,7 @@
     es.addEventListener('expired', function() {
        clearToken();
        stop();
+       installBackInterception();
        goCheck();
     });
 
@@ -304,9 +491,11 @@
   async function start() {
     if (revokedShown || bannedShown) return;
     stopped = false;
-    var ok = await initialCheck();
-    if (ok) {
+    var status = await initialCheck();
+    if (status === 'ok') {
       connectSSE();
+    } else if (status === 'retry') {
+      showNetworkFailure();
     }
   }
 
