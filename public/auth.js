@@ -42,11 +42,13 @@
   var networkOverlay = null;
   var networkFailureShown = false;
   var networkRecoveryTimer = null;
+  var networkMonitorTimer = null;
   var backInterceptionInstalled = false;
   var backGuardActive = false;
   var backListenersInstalled = false;
   var retryCount = 3;
   var retryDelay = 1500;
+  var networkMonitorDelay = 10000;
 
   function onPopStateBack() {
     if (backGuardActive) {
@@ -89,6 +91,42 @@
     catch (e) { try { window.location.href = CHECK_URL; } catch (e2) {} }
   }
 
+  function unmuteAll() {
+    window.__tokenGuardMuted = false;
+
+    try {
+      document.documentElement.style.overflow = '';
+      document.body.style.overflow = '';
+    } catch (e) {}
+
+    function unmuteMedia(root) {
+      try {
+        root.querySelectorAll('audio, video').forEach(function (el) {
+          try {
+            el.muted = false;
+            el.volume = 1;
+          } catch (e) {}
+        });
+      } catch (e) {}
+    }
+
+    unmuteMedia(document);
+    try {
+      document.querySelectorAll('iframe').forEach(function (frame) {
+        try {
+          var inner = frame.contentDocument;
+          if (inner) unmuteMedia(inner);
+        } catch (e) {}
+      });
+    } catch (e) {}
+
+    audioContexts.forEach(function (ctx) {
+      try {
+        if (ctx.state === 'suspended' && ctx.resume) ctx.resume();
+      } catch (e) {}
+    });
+  }
+
   function muteAll() {
     window.__tokenGuardMuted = true;
 
@@ -103,42 +141,6 @@
           } catch (e) {}
         });
       } catch (e) {}
-    }
-
-    function unmuteAll() {
-      window.__tokenGuardMuted = false;
-
-      try {
-        document.documentElement.style.overflow = '';
-        document.body.style.overflow = '';
-      } catch (e) {}
-
-      function unmuteMedia(root) {
-        try {
-          root.querySelectorAll('audio, video').forEach(function (el) {
-            try {
-              el.muted = false;
-              el.volume = 1;
-            } catch (e) {}
-          });
-        } catch (e) {}
-      }
-
-      unmuteMedia(document);
-      try {
-        document.querySelectorAll('iframe').forEach(function (frame) {
-          try {
-            var inner = frame.contentDocument;
-            if (inner) unmuteMedia(inner);
-          } catch (e) {}
-        });
-      } catch (e) {}
-
-      audioContexts.forEach(function (ctx) {
-        try {
-          if (ctx.state === 'suspended' && ctx.resume) ctx.resume();
-        } catch (e) {}
-      });
     }
 
     function muteFrames(doc) {
@@ -247,11 +249,29 @@
   function showNetworkFailure() {
     if (networkFailureShown) return;
     networkFailureShown = true;
+    stopNetworkMonitor();
     stop();
     muteAll();
     installBackInterception();
     ensureNetworkOverlay().style.display = 'flex';
     startNetworkRecovery();
+  }
+
+  function stopNetworkMonitor() {
+    if (networkMonitorTimer) {
+      clearInterval(networkMonitorTimer);
+      networkMonitorTimer = null;
+    }
+  }
+
+  function startNetworkMonitor() {
+    if (networkMonitorTimer || networkFailureShown || revokedShown || bannedShown || stopped) return;
+    networkMonitorTimer = setInterval(function () {
+      if (networkFailureShown || revokedShown || bannedShown || stopped) return;
+      checkOnce().then(function (status) {
+        if (status === 'retry') showNetworkFailure();
+      });
+    }, networkMonitorDelay);
   }
 
   function startNetworkRecovery() {
@@ -268,6 +288,7 @@
           disableBackInterception();
           stopped = false;
           connectSSE();
+          startNetworkMonitor();
         }
       });
     }, 3000);
@@ -472,6 +493,11 @@
     });
 
     es.onerror = function () {
+      if (!revokedShown && !bannedShown && !stopped) {
+        checkOnce().then(function (status) {
+          if (status === 'retry') showNetworkFailure();
+        });
+      }
       if (es.readyState === EventSource.CLOSED) {
         currentES = null;
         if (!revokedShown && !bannedShown && !stopped) {
@@ -494,6 +520,7 @@
     var status = await initialCheck();
     if (status === 'ok') {
       connectSSE();
+      startNetworkMonitor();
     } else if (status === 'retry') {
       showNetworkFailure();
     }
@@ -501,6 +528,7 @@
 
   function stop() {
     stopped = true;
+    stopNetworkMonitor();
     closeSSE();
   }
 
@@ -513,6 +541,28 @@
     }
   });
   window.addEventListener('pagehide', stop);
+  window.addEventListener('offline', function () {
+    if (!revokedShown && !bannedShown) showNetworkFailure();
+  });
+  window.addEventListener('online', function () {
+    if (networkFailureShown) {
+      checkOnce().then(function (status) {
+        if (status === 'ok') {
+          if (networkRecoveryTimer) {
+            clearInterval(networkRecoveryTimer);
+            networkRecoveryTimer = null;
+          }
+          networkFailureShown = false;
+          if (networkOverlay) networkOverlay.style.display = 'none';
+          unmuteAll();
+          disableBackInterception();
+          stopped = false;
+          connectSSE();
+          startNetworkMonitor();
+        }
+      });
+    }
+  });
 
   window.__tokenGuard = {
     start: start,
@@ -521,7 +571,11 @@
   };
 
   if (getToken()) {
-    start();
+    if (typeof navigator.onLine === 'boolean' && !navigator.onLine) {
+      showNetworkFailure();
+    } else {
+      start();
+    }
   } else {
     goCheck();
   }
