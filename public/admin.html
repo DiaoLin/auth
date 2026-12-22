@@ -498,9 +498,6 @@
     <div class="date-row">
       <input id="extDate" type="text" inputmode="numeric" autocomplete="off"
              maxlength="10" placeholder="YYYY-MM-DD 或 YYYYMMDD">
-      <button type="button" id="extDatePickBtn" class="pick-btn" title="打开日历选择">📅</button>
-      <input id="extDateNative" type="date"
-             style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0;">
     </div>
 
     <label><input type="radio" name="extMode" value="forever"> 设为永久有效</label>
@@ -518,6 +515,17 @@
     <p id="noticeText"></p>
     <div class="modal-btns">
       <button id="noticeOk" class="btn-ok" type="button">确定</button>
+    </div>
+  </div>
+</div>
+
+<div id="confirmModal" class="modal-mask">
+  <div class="modal-box">
+    <h3 id="confirmTitle">确认操作</h3>
+    <p id="confirmText"></p>
+    <div class="modal-btns">
+      <button id="confirmCancel" class="btn-cancel" type="button">取消</button>
+      <button id="confirmOk" class="btn-danger" type="button">确定</button>
     </div>
   </div>
 </div>
@@ -558,6 +566,32 @@ document.getElementById('noticeOk').addEventListener('click', function () {
 });
 document.getElementById('noticeModal').addEventListener('click', function (event) {
   if (event.target === this) this.classList.remove('show');
+});
+
+var confirmResolve = null;
+function closeConfirm(result) {
+  document.getElementById('confirmModal').classList.remove('show');
+  var resolve = confirmResolve;
+  confirmResolve = null;
+  if (resolve) resolve(result);
+}
+function showConfirm(message, title) {
+  return new Promise(function (resolve) {
+    confirmResolve = resolve;
+    document.getElementById('confirmTitle').textContent = title || '确认操作';
+    document.getElementById('confirmText').textContent = message;
+    document.getElementById('confirmModal').classList.add('show');
+    document.getElementById('confirmCancel').focus();
+  });
+}
+document.getElementById('confirmCancel').addEventListener('click', function () {
+  closeConfirm(false);
+});
+document.getElementById('confirmOk').addEventListener('click', function () {
+  closeConfirm(true);
+});
+document.getElementById('confirmModal').addEventListener('click', function (event) {
+  if (event.target === this) closeConfirm(false);
 });
 
 const API_BASE = '';
@@ -650,10 +684,8 @@ function showAdmin() {
   document.getElementById('adminBox').style.display = 'block';
   document.getElementById('accountsTab').style.display = adminRole === 'super' ? '' : 'none';
   document.getElementById('changeOwnPasswordBtn').style.display = adminRole === 'sub' ? '' : 'none';
-  if (adminRole === 'sub') {
-    var bannedButton = document.querySelector('#statusSeg [data-status="已封禁"]');
-    if (bannedButton) bannedButton.style.display = 'none';
-  }
+  var bannedButton = document.querySelector('#statusSeg [data-status="已封禁"]');
+  if (bannedButton) bannedButton.style.display = adminRole === 'sub' ? 'none' : '';
   switchMainTab('devices');
 }
 
@@ -1358,8 +1390,6 @@ var extMsg      = document.getElementById('extMsg');
 var extOk       = document.getElementById('extOk');
 var extCancel   = document.getElementById('extCancel');
 var extDateEl   = document.getElementById('extDate');
-var extDateNative = document.getElementById('extDateNative');
-var extDatePickBtn = document.getElementById('extDatePickBtn');
 
 extOk.addEventListener('click', submitExtend);
 extCancel.addEventListener('click', closeExtend);
@@ -1396,45 +1426,12 @@ extDateEl.addEventListener('keydown', function (e) {
   if (e.key === 'Enter') submitExtend();
 });
 
-extDatePickBtn.addEventListener('click', function () {
-  var cur = parseDateInput(extDateEl.value);
-  extDateNative.value = cur || '';
-
-  try {
-    if (typeof extDateNative.showPicker === 'function') {
-      extDateNative.showPicker();
-    } else {
-      extDateNative.style.position = 'static';
-      extDateNative.style.width = '1px';
-      extDateNative.style.height = '1px';
-      extDateNative.style.opacity = '0';
-      extDateNative.focus();
-      extDateNative.click();
-      setTimeout(function () {
-        extDateNative.style.position = 'absolute';
-        extDateNative.style.left = '-9999px';
-      }, 0);
-    }
-  } catch (e) {
-    try { extDateNative.focus(); extDateNative.click(); } catch (e2) {}
-  }
-});
-
-extDateNative.addEventListener('change', function () {
-  if (extDateNative.value) {
-    extDateEl.value = extDateNative.value;
-    extDateEl.classList.remove('err');
-    extMsg.textContent = '';
-  }
-});
-
 function openExtend(id) {
   extendingId = id;
   extMsg.textContent = '';
   document.getElementById('extDays').value = 30;
   extDateEl.value = '';
   extDateEl.classList.remove('err');
-  extDateNative.value = '';
   document.querySelector('input[name="extMode"][value="days"]').checked = true;
   extOk.disabled = false;
   extOk.textContent = '确定';
@@ -1562,7 +1559,9 @@ document.getElementById('accountBody').addEventListener('click', async function 
     var form = new URLSearchParams({ id: statusBtn.dataset.id, enabled: statusBtn.dataset.enabled });
     await apiFetch('/api/admin/accounts/status', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form.toString() });
     loadAccounts();
-  } else if (deleteBtn && confirm('确定删除该从管理员？')) {
+  } else if (deleteBtn) {
+    var confirmed = await showConfirm('确定删除该从管理员？');
+    if (!confirmed) return;
     await apiFetch('/api/admin/accounts/' + encodeURIComponent(deleteBtn.dataset.id), { method: 'DELETE' });
     loadAccounts();
   }
