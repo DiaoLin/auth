@@ -498,6 +498,9 @@
     <div class="date-row">
       <input id="extDate" type="text" inputmode="numeric" autocomplete="off"
              maxlength="10" placeholder="YYYY-MM-DD 或 YYYYMMDD">
+      <button type="button" id="extDatePickBtn" class="pick-btn" title="打开日历选择">📅</button>
+      <input id="extDateNative" type="date"
+             style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0;">
     </div>
 
     <label><input type="radio" name="extMode" value="forever"> 设为永久有效</label>
@@ -595,6 +598,31 @@ document.getElementById('confirmModal').addEventListener('click', function (even
 });
 
 const API_BASE = '';
+
+// formatDate() 后端输出的是带东八区偏移后的本地时间，但字符串本身不包含时区。
+// 在浏览器中不能直接交给 Date.parse，否则会依赖浏览器所在时区而解析错误。
+function parseAdminDate(value) {
+  if (value === null || value === undefined || value === '') return null;
+
+  var s = String(value).trim();
+  var wallTime = s.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?$/);
+  if (wallTime) {
+    var y = Number(wallTime[1]);
+    var mo = Number(wallTime[2]);
+    var d = Number(wallTime[3]);
+    var h = Number(wallTime[4]);
+    var mi = Number(wallTime[5]);
+    var sec = Number(wallTime[6]);
+    var utc = Date.UTC(y, mo - 1, d, h, mi, sec);
+    var check = new Date(utc);
+    if (check.getUTCFullYear() !== y || check.getUTCMonth() !== mo - 1 ||
+        check.getUTCDate() !== d || h > 23 || mi > 59 || sec > 59) return null;
+    return utc - 8 * 60 * 60 * 1000;
+  }
+
+  var timestamp = Date.parse(s);
+  return isNaN(timestamp) ? null : timestamp;
+}
 
 // 统一的请求封装
 async function apiFetch(path, options = {}) {
@@ -875,9 +903,10 @@ function openApproveModal(conflicts) {
 
     conflicts.forEach(function (c) {
       var status = '有效';
+      var expiresTime = parseAdminDate(c.expires_at);
       if (c.banned_at) status = '已封禁';
       else if (c.revoked_at) status = '已吊销';
-      else if (c.expires_at && new Date(c.expires_at.replace(' ', 'T')) < new Date()) status = '已过期';
+      else if (expiresTime !== null && expiresTime < Date.now()) status = '已过期';
 
       var div = document.createElement('div');
       div.className = 'conflict-item';
@@ -1390,6 +1419,8 @@ var extMsg      = document.getElementById('extMsg');
 var extOk       = document.getElementById('extOk');
 var extCancel   = document.getElementById('extCancel');
 var extDateEl   = document.getElementById('extDate');
+var extDateNative = document.getElementById('extDateNative');
+var extDatePickBtn = document.getElementById('extDatePickBtn');
 
 extOk.addEventListener('click', submitExtend);
 extCancel.addEventListener('click', closeExtend);
@@ -1399,7 +1430,11 @@ function pad2(n) { return n < 10 ? '0' + n : '' + n; }
 function parseDateInput(raw) {
   var s = String(raw || '').trim();
   if (!s) return null;
-  var m = s.match(/^(\d{4})[-\/.]?(\d{1,2})[-\/.]?(\d{1,2})$/);
+  var m = s.match(/^(\d{4})[-](\d{1,2})-(\d{1,2})$/);
+  if (!m) m = s.match(/^(\d{8})$/);
+  if (m && m[1].length === 8) {
+    m = [m[0], m[1].slice(0, 4), m[1].slice(4, 6), m[1].slice(6, 8)];
+  }
   if (!m) return null;
   var y = parseInt(m[1], 10);
   var mo = parseInt(m[2], 10);
@@ -1426,12 +1461,45 @@ extDateEl.addEventListener('keydown', function (e) {
   if (e.key === 'Enter') submitExtend();
 });
 
+extDatePickBtn.addEventListener('click', function () {
+  var cur = parseDateInput(extDateEl.value);
+  extDateNative.value = cur || '';
+
+  try {
+    if (typeof extDateNative.showPicker === 'function') {
+      extDateNative.showPicker();
+    } else {
+      extDateNative.style.position = 'static';
+      extDateNative.style.width = '1px';
+      extDateNative.style.height = '1px';
+      extDateNative.style.opacity = '0';
+      extDateNative.focus();
+      extDateNative.click();
+      setTimeout(function () {
+        extDateNative.style.position = 'absolute';
+        extDateNative.style.left = '-9999px';
+      }, 0);
+    }
+  } catch (e) {
+    try { extDateNative.focus(); extDateNative.click(); } catch (e2) {}
+  }
+});
+
+extDateNative.addEventListener('change', function () {
+  if (extDateNative.value) {
+    extDateEl.value = extDateNative.value;
+    extDateEl.classList.remove('err');
+    extMsg.textContent = '';
+  }
+});
+
 function openExtend(id) {
   extendingId = id;
   extMsg.textContent = '';
   document.getElementById('extDays').value = 30;
   extDateEl.value = '';
   extDateEl.classList.remove('err');
+  extDateNative.value = '';
   document.querySelector('input[name="extMode"][value="days"]').checked = true;
   extOk.disabled = false;
   extOk.textContent = '确定';
