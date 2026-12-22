@@ -95,6 +95,14 @@ function getClient() {
 
 async function initDb() {
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS admin_accounts (
+        id SERIAL PRIMARY KEY,
+        username VARCHAR(100) NOT NULL UNIQUE,
+        password_hash VARCHAR(100) NOT NULL,
+        enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
     CREATE TABLE IF NOT EXISTS whitelist_devices (
         id SERIAL PRIMARY KEY,
         req_id VARCHAR(10),
@@ -173,6 +181,7 @@ async function initDb() {
     )
     WHERE r.type = 'group' AND r.owner_device_name IS NULL;
   `);
+  await pool.query(`ALTER TABLE admin_accounts ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`);
   await initCloudSavesDb(query);
 }
 
@@ -223,42 +232,57 @@ function serializeConflict(c) {
 
 /* ---------- Admin Token 鉴权 (基于 Header) ---------- */
 
-function generateAdminToken() {
+function generateAdminToken(role = 'super', username = '') {
   const exp = Math.floor(Date.now() / 1000) + ADMIN_SESSION_TTL;
-  const sig = crypto
-    .createHmac('sha256', ADMIN_SIGNING_KEY)
-    .update(String(exp))
-    .digest('hex');
-  return `${exp}.${sig}`;
+  if (role === 'super') {
+    const sig = crypto.createHmac('sha256', ADMIN_SIGNING_KEY).update(String(exp)).digest('hex');
+    return `${exp}.${sig}`;
+  }
+  const encodedUsername = Buffer.from(username, 'utf8').toString('base64url');
+  const payload = `${exp}.${encodedUsername}`;
+  const sig = crypto.createHmac('sha256', ADMIN_SIGNING_KEY).update(payload).digest('hex');
+  return `${payload}.${sig}`;
 }
 
-function verifyAdminToken(token) {
-  if (!token || typeof token !== 'string') return false;
-  if (!ADMIN_SIGNING_KEY) return false;
+function verifyAdminTokenSignature(token) {
+  if (!token || typeof token !== 'string' || !ADMIN_SIGNING_KEY) return null;
   const parts = token.split('.');
-  if (parts.length !== 2) return false;
-  const [exp, sig] = parts;
-  if (!/^\d+$/.test(exp)) return false;
-  if (Number(exp) < Math.floor(Date.now() / 1000)) return false;
-  const expected = crypto
-    .createHmac('sha256', ADMIN_SIGNING_KEY)
-    .update(exp)
-    .digest('hex');
+  if (parts.length !== 2 && parts.length !== 3) return null;
+  const exp = parts[0];
+  if (!/^\d+$/.test(exp) || Number(exp) < Math.floor(Date.now() / 1000)) return null;
+  const sig = parts.at(-1);
+  const payload = parts.length === 2 ? exp : `${parts[0]}.${parts[1]}`;
+  const expected = crypto.createHmac('sha256', ADMIN_SIGNING_KEY).update(payload).digest('hex');
   const a = Buffer.from(expected);
   const b = Buffer.from(sig);
-  if (a.length !== b.length) return false;
-  return crypto.timingSafeEqual(a, b);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  if (parts.length === 2) return { role: 'super', username: null };
+  try {
+    return { role: 'sub', username: Buffer.from(parts[1], 'base64url').toString('utf8') };
+  } catch (_) {
+    return null;
+  }
 }
 
-function requireAdmin(req, res, next) {
+async function requireAdmin(req, res, next) {
   const authHeader = req.headers.authorization || '';
   let token = '';
   if (authHeader.startsWith('Bearer ')) {
     token = authHeader.slice(7);
   }
-  if (!verifyAdminToken(token)) {
+  const principal = verifyAdminTokenSignature(token);
+  if (!principal) {
     return res.status(401).json({ error: '未授权，请先登录' });
   }
+  if (principal.role === 'sub') {
+    try {
+      const r = await query(`SELECT id, username, enabled FROM admin_accounts WHERE username = $1 LIMIT 1`, [principal.username]);
+      if (r.rows.length !== 1 || !r.rows[0].enabled) return res.status(401).json({ error: '未授权，请先登录' });
+    } catch (_) {
+      return res.status(500).json({ error: '鉴权失败' });
+    }
+  }
+  req.admin = principal;
   next();
 }
 
@@ -517,29 +541,53 @@ function normalizeBcryptHash(h) {
 
 app.post('/api/auth', async (req, res) => {
   const password = String(req.body.password || '');
+  const username = String(req.body.username || '').trim();
   if (!password) return res.status(400).json({ error: '请输入密码' });
-  if (!ADMIN_PASSWORD_HASH) return res.status(500).json({ error: '服务器未配置管理员密码' });
 
   try {
-    const ok = await bcrypt.compare(password, normalizeBcryptHash(ADMIN_PASSWORD_HASH));
-    if (!ok) {
-      await new Promise((r) => setTimeout(r, 500));
-      return res.status(401).json({ error: '密码错误' });
+    if (!username) {
+      if (!ADMIN_PASSWORD_HASH) return res.status(500).json({ error: '服务器未配置管理员密码' });
+      const ok = await bcrypt.compare(password, normalizeBcryptHash(ADMIN_PASSWORD_HASH));
+      if (!ok) {
+        await new Promise((r) => setTimeout(r, 500));
+        return res.status(401).json({ error: '请输入用户名' });
+      }
+      return res.json({ success: true, token: generateAdminToken('super'), role: 'super' });
     }
-    const token = generateAdminToken();
-    return res.json({ success: true, token }); // 返回给前端存入 localStorage
+
+    const r = await query(`SELECT password_hash, enabled FROM admin_accounts WHERE username = $1 LIMIT 1`, [username]);
+    if (r.rows.length !== 1 || !r.rows[0].enabled) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      return res.status(401).json({ error: '所输入之用户名或密码错误' });
+    }
+    const ok = await bcrypt.compare(password, normalizeBcryptHash(r.rows[0].password_hash));
+    if (!ok) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      return res.status(401).json({ error: '所输入之用户名或密码错误' });
+    }
+    return res.json({ success: true, token: generateAdminToken('sub', username), role: 'sub', username });
   } catch (e) {
     return res.status(500).json({ error: '服务错误' });
   }
 });
 
-app.get('/api/auth_check', (req, res) => {
+app.get('/api/auth_check', async (req, res) => {
   const authHeader = req.headers.authorization || '';
   let token = '';
   if (authHeader.startsWith('Bearer ')) {
     token = authHeader.slice(7);
   }
-  res.json({ logged_in: verifyAdminToken(token) });
+  const principal = verifyAdminTokenSignature(token);
+  if (!principal) return res.json({ logged_in: false });
+  if (principal.role === 'sub') {
+    try {
+      const r = await query(`SELECT enabled FROM admin_accounts WHERE username = $1 LIMIT 1`, [principal.username]);
+      if (r.rows.length !== 1 || !r.rows[0].enabled) return res.json({ logged_in: false });
+    } catch (_) {
+      return res.status(500).json({ logged_in: false });
+    }
+  }
+  res.json({ logged_in: true, role: principal.role, username: principal.username });
 });
 
 app.post('/api/admin/logout', (req, res) => {
@@ -552,6 +600,74 @@ app.post('/api/admin/logout', (req, res) => {
 
 const adminRouter = express.Router();
 adminRouter.use(requireAdmin);
+
+function requireSuper(req, res, next) {
+  if (!req.admin || req.admin.role !== 'super') return res.status(403).json({ error: '仅主管理员可执行此操作' });
+  next();
+}
+
+adminRouter.get('/accounts', requireSuper, async (req, res) => {
+  try {
+    const r = await query(`SELECT id, username, enabled, created_at, updated_at FROM admin_accounts ORDER BY id DESC`);
+    res.json({ accounts: r.rows.map((x) => ({ id: x.id, username: x.username, enabled: x.enabled, created_at: formatDate(x.created_at), updated_at: formatDate(x.updated_at) })) });
+  } catch (_) {
+    res.status(500).json({ error: '查询失败' });
+  }
+});
+
+adminRouter.post('/accounts', requireSuper, async (req, res) => {
+  const username = String(req.body.username || '').trim();
+  const password = String(req.body.password || '');
+  if (!username || !password) return res.status(400).json({ error: '用户名和密码不能为空' });
+  if (username.length > 100) return res.status(400).json({ error: '用户名过长' });
+  try {
+    const passwordHash = await bcrypt.hash(password, 12);
+    const r = await query(`INSERT INTO admin_accounts (username, password_hash) VALUES ($1, $2) ON CONFLICT (username) DO NOTHING RETURNING id, username, enabled`, [username, passwordHash]);
+    if (r.rowCount === 0) return res.status(409).json({ error: '用户名已存在' });
+    res.json({ success: true, account: r.rows[0] });
+  } catch (_) {
+    res.status(500).json({ error: '创建失败' });
+  }
+});
+
+adminRouter.post('/accounts/status', requireSuper, async (req, res) => {
+  const id = parseInt(req.body.id, 10) || 0;
+  const enabled = String(req.body.enabled) === 'true';
+  if (id <= 0) return res.status(400).json({ error: 'id 无效' });
+  try {
+    const r = await query(`UPDATE admin_accounts SET enabled = $1, updated_at = NOW() WHERE id = $2 RETURNING id, username, enabled`, [enabled, id]);
+    if (r.rowCount === 0) return res.status(404).json({ error: '账户不存在' });
+    res.json({ success: true, account: r.rows[0] });
+  } catch (_) {
+    res.status(500).json({ error: '更新失败' });
+  }
+});
+
+adminRouter.delete('/accounts/:id', requireSuper, async (req, res) => {
+  const id = parseInt(req.params.id, 10) || 0;
+  if (id <= 0) return res.status(400).json({ error: 'id 无效' });
+  try {
+    const r = await query(`DELETE FROM admin_accounts WHERE id = $1`, [id]);
+    if (r.rowCount === 0) return res.status(404).json({ error: '账户不存在' });
+    res.json({ success: true });
+  } catch (_) {
+    res.status(500).json({ error: '删除失败' });
+  }
+});
+
+adminRouter.post('/accounts/password', async (req, res) => {
+  if (!req.admin || req.admin.role !== 'sub') return res.status(403).json({ error: '仅从管理员可修改自身密码' });
+  const password = String(req.body.password || '');
+  if (!password) return res.status(400).json({ error: '新密码不能为空' });
+  try {
+    const passwordHash = await bcrypt.hash(password, 12);
+    const r = await query(`UPDATE admin_accounts SET password_hash = $1, updated_at = NOW() WHERE username = $2 AND enabled = TRUE`, [passwordHash, req.admin.username]);
+    if (r.rowCount === 0) return res.status(401).json({ error: '账户不可用' });
+    res.json({ success: true });
+  } catch (_) {
+    res.status(500).json({ error: '修改失败' });
+  }
+});
 
 adminRouter.get('/requests', async (req, res) => {
   const status = ['pending', 'approved', 'rejected', 'all'].includes(req.query.status) ? req.query.status : 'pending';
@@ -669,10 +785,18 @@ adminRouter.post('/requests', async (req, res) => {
 
 adminRouter.get('/devices', async (req, res) => {
   try {
+    const where = req.admin.role === 'sub'
+      ? `WHERE NOT EXISTS (
+           SELECT 1 FROM whitelist_devices b
+           WHERE b.device_name = d.device_name
+             AND b.banned_at IS NOT NULL
+             AND (b.ban_until IS NULL OR b.ban_until > NOW())
+         )`
+      : '';
     const r = await query(`
       SELECT d.id, d.device_name, d.created_at, d.last_used_at, d.expires_at, d.revoked_at, d.revoke_reason, d.banned_at, d.ban_reason, d.ban_until,
              (SELECT COUNT(*) FROM whitelist_devices b WHERE b.device_name = d.device_name AND b.banned_at IS NOT NULL AND (b.ban_until IS NULL OR b.ban_until > NOW())) AS any_banned
-      FROM whitelist_devices d ORDER BY d.created_at DESC`);
+      FROM whitelist_devices d ${where} ORDER BY d.created_at DESC`);
     const nowMs = Date.now();
     const devices = r.rows.map((row) => {
       let status;
@@ -740,6 +864,7 @@ adminRouter.post('/extend', async (req, res) => {
 });
 
 adminRouter.post('/ban', async (req, res) => {
+  if (req.admin.role !== 'super') return res.status(403).json({ error: '仅主管理员可封禁设备' });
   const deviceId = parseInt(req.body.device_id, 10) || 0;
   let reason = String(req.body.reason || '').trim();
   if ([...reason].length > 255) reason = [...reason].slice(0, 255).join('');
@@ -777,6 +902,7 @@ adminRouter.post('/ban', async (req, res) => {
 });
 
 adminRouter.post('/unban', async (req, res) => {
+  if (req.admin.role !== 'super') return res.status(403).json({ error: '仅主管理员可解封设备' });
   const deviceId = parseInt(req.body.device_id, 10) || 0;
   if (deviceId <= 0) return res.status(400).json({ error: 'device_id 无效' });
   try {

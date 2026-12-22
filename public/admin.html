@@ -299,6 +299,7 @@
 
   <div id="loginBox" class="card">
     <h2>管理员登录</h2>
+    <input id="username" type="text" placeholder="用户名（从管理员）" autocomplete="username">
     <input id="password" type="password" placeholder="请输入管理密码" autocomplete="current-password">
     <button id="loginBtn">登 录</button>
     <div id="loginMsg"></div>
@@ -307,12 +308,16 @@
   <div id="adminBox">
     <div class="admin-head">
       <h2>控制台</h2>
-      <button id="logoutBtn">退出登录</button>
+      <div>
+        <button id="changeOwnPasswordBtn" style="display:none;">修改密码</button>
+        <button id="logoutBtn">退出登录</button>
+      </div>
     </div>
 
     <div id="mainTabs">
       <button class="active" data-tab="devices">设备管理</button>
       <button data-tab="requests">申请列表</button>
+      <button id="accountsTab" data-tab="accounts" style="display:none;">账户管理</button>
     </div>
 
     <div class="tab-pane active" id="pane-devices">
@@ -375,6 +380,21 @@
             </thead>
             <tbody id="requestBody"></tbody>
           </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="tab-pane" id="pane-accounts">
+      <div class="card section">
+        <h3>账户管理</h3>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
+          <input id="newAccountUsername" type="text" placeholder="用户名" style="flex:1;min-width:160px;padding:8px 12px;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:rgba(0,0,0,.35);color:#fff;">
+          <input id="newAccountPassword" type="password" placeholder="密码" style="flex:1;min-width:160px;padding:8px 12px;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:rgba(0,0,0,.35);color:#fff;">
+          <button id="createAccountBtn" class="btn-ghost">创建从管理员</button>
+        </div>
+        <div id="accountMsg" style="min-height:18px;color:var(--danger);font-size:13px;"></div>
+        <div class="table-wrap">
+          <table><thead><tr><th>ID</th><th>用户名</th><th>状态</th><th>创建时间</th><th>操作</th></tr></thead><tbody id="accountBody"></tbody></table>
         </div>
       </div>
     </div>
@@ -544,21 +564,29 @@ async function apiFetch(path, options = {}) {
 var loginBtn  = document.getElementById('loginBtn');
 var logoutBtn = document.getElementById('logoutBtn');
 var passwordEl= document.getElementById('password');
+var usernameEl= document.getElementById('username');
+var adminRole = 'super';
+var adminUsername = '';
 
 loginBtn.addEventListener('click', login);
 logoutBtn.addEventListener('click', logout);
 passwordEl.addEventListener('keydown', function (e) {
   if (e.key === 'Enter') login();
 });
+usernameEl.addEventListener('keydown', function (e) {
+  if (e.key === 'Enter') login();
+});
 
 async function login() {
   var pwd = passwordEl.value;
+  var username = usernameEl.value.trim();
   var msg = document.getElementById('loginMsg');
   msg.textContent = '';
   if (!pwd) { msg.textContent = '请输入密码'; return; }
 
   var form = new URLSearchParams();
   form.append('password', pwd);
+  if (username) form.append('username', username);
 
   try {
     var res = await fetch(API_BASE + '/api/auth', {
@@ -570,6 +598,8 @@ async function login() {
     var data = await res.json();
     if (data.success && data.token) {
       localStorage.setItem('admin_token', data.token); // 存入 localStorage
+      adminRole = data.role || 'super';
+      adminUsername = data.username || '';
       showAdmin();
     } else {
       msg.textContent = data.error || '登录失败';
@@ -588,11 +618,18 @@ async function logout() {
   document.getElementById('adminBox').style.display = 'none';
   document.getElementById('loginBox').style.display = 'block';
   passwordEl.value = '';
+  usernameEl.value = '';
 }
 
 function showAdmin() {
   document.getElementById('loginBox').style.display = 'none';
   document.getElementById('adminBox').style.display = 'block';
+  document.getElementById('accountsTab').style.display = adminRole === 'super' ? '' : 'none';
+  document.getElementById('changeOwnPasswordBtn').style.display = adminRole === 'sub' ? '' : 'none';
+  if (adminRole === 'sub') {
+    var bannedButton = document.querySelector('#statusSeg [data-status="已封禁"]');
+    if (bannedButton) bannedButton.style.display = 'none';
+  }
   switchMainTab('devices');
 }
 
@@ -612,6 +649,8 @@ function switchMainTab(tab) {
   } else if (tab === 'requests') {
     loadRequests();
     startReqAutoRefresh();
+  } else if (tab === 'accounts' && adminRole === 'super') {
+    loadAccounts();
   }
 }
 
@@ -1012,15 +1051,15 @@ function renderDevices() {
 
     var opHtml;
     if (d.status === '已封禁') {
-      opHtml = '<button class="btn-row-unban btn-unban" data-id="' + d.id + '">解封</button>';
+      opHtml = adminRole === 'super' ? '<button class="btn-row-unban btn-unban" data-id="' + d.id + '">解封</button>' : '—';
     } else if (d.revoked_at) {
       opHtml = '—';
     } else if (d.expires_at === null) {
-      opHtml = '<button class="btn-row-ban btn-ban" data-id="' + d.id + '">封禁</button> ' +
+      opHtml = (adminRole === 'super' ? '<button class="btn-row-ban btn-ban" data-id="' + d.id + '">封禁</button> ' : '') +
                '<button class="btn-row-danger btn-revoke" data-id="' + d.id + '">吊销</button>';
     } else {
       opHtml = '<button class="btn-row-warn btn-extend" data-id="' + d.id + '">延期</button> ' +
-               '<button class="btn-row-ban btn-ban" data-id="' + d.id + '">封禁</button> ' +
+               (adminRole === 'super' ? '<button class="btn-row-ban btn-ban" data-id="' + d.id + '">封禁</button> ' : '') +
                '<button class="btn-row-danger btn-revoke" data-id="' + d.id + '">吊销</button>';
     }
 
@@ -1442,6 +1481,56 @@ function escapeHtml(s) {
   });
 }
 
+async function loadAccounts() {
+  var res = await apiFetch('/api/admin/accounts', { cache: 'no-store' });
+  var data = await res.json();
+  var tbody = document.getElementById('accountBody');
+  tbody.innerHTML = '';
+  (data.accounts || []).forEach(function (a) {
+    var tr = document.createElement('tr');
+    tr.innerHTML = '<td>' + a.id + '</td><td>' + escapeHtml(a.username) + '</td><td>' + (a.enabled ? '启用' : '停用') + '</td><td>' + (a.created_at || '') + '</td>' +
+      '<td><button class="btn-row-warn account-status" data-id="' + a.id + '" data-enabled="' + (!a.enabled) + '">' + (a.enabled ? '停用' : '启用') + '</button> ' +
+      '<button class="btn-row-danger account-delete" data-id="' + a.id + '">删除</button></td>';
+    tbody.appendChild(tr);
+  });
+}
+
+document.getElementById('createAccountBtn').addEventListener('click', async function () {
+  var username = document.getElementById('newAccountUsername').value.trim();
+  var password = document.getElementById('newAccountPassword').value;
+  var msg = document.getElementById('accountMsg');
+  msg.textContent = '';
+  var form = new URLSearchParams({ username: username, password: password });
+  var res = await apiFetch('/api/admin/accounts', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form.toString() });
+  var data = await res.json();
+  if (!res.ok) { msg.textContent = data.error || '创建失败'; return; }
+  document.getElementById('newAccountUsername').value = '';
+  document.getElementById('newAccountPassword').value = '';
+  loadAccounts();
+});
+
+document.getElementById('accountBody').addEventListener('click', async function (e) {
+  var statusBtn = e.target.closest('.account-status');
+  var deleteBtn = e.target.closest('.account-delete');
+  if (statusBtn) {
+    var form = new URLSearchParams({ id: statusBtn.dataset.id, enabled: statusBtn.dataset.enabled });
+    await apiFetch('/api/admin/accounts/status', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form.toString() });
+    loadAccounts();
+  } else if (deleteBtn && confirm('确定删除该从管理员？')) {
+    await apiFetch('/api/admin/accounts/' + encodeURIComponent(deleteBtn.dataset.id), { method: 'DELETE' });
+    loadAccounts();
+  }
+});
+
+document.getElementById('changeOwnPasswordBtn').addEventListener('click', async function () {
+  var password = prompt('请输入新密码');
+  if (!password) return;
+  var form = new URLSearchParams({ password: password });
+  var res = await apiFetch('/api/admin/accounts/password', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form.toString() });
+  var data = await res.json();
+  showNotice(res.ok ? '密码已修改，请使用新密码重新登录。' : (data.error || '修改失败'), '提示');
+});
+
 (async function init() {
   var token = localStorage.getItem('admin_token');
   if (!token) return; // 无 token，停留在登录页
@@ -1452,7 +1541,11 @@ function escapeHtml(s) {
       credentials: 'include'
     });
     var data = await res.json();
-    if (data.logged_in) showAdmin();
+    if (data.logged_in) {
+      adminRole = data.role || 'super';
+      adminUsername = data.username || '';
+      showAdmin();
+    }
     else localStorage.removeItem('admin_token');
   } catch (e) {}
 })();

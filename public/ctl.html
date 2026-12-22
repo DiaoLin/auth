@@ -299,6 +299,7 @@
 
   <div id="loginBox" class="card">
     <h2>管理员登录</h2>
+    <input id="username" type="text" placeholder="用户名（从管理员）" autocomplete="username">
     <input id="password" type="password" placeholder="请输入管理密码" autocomplete="current-password">
     <button id="loginBtn">登 录</button>
     <div id="loginMsg"></div>
@@ -307,7 +308,10 @@
   <div id="adminBox">
     <div class="admin-head">
       <h2>控制台</h2>
-      <button id="logoutBtn">退出登录</button>
+      <div>
+        <button id="changeOwnPasswordBtn" style="display:none;">修改密码</button>
+        <button id="logoutBtn">退出登录</button>
+      </div>
     </div>
 
     <div id="mainTabs">
@@ -517,6 +521,15 @@ document.getElementById('noticeModal').addEventListener('click', function (event
   if (event.target === this) this.classList.remove('show');
 });
 
+document.getElementById('changeOwnPasswordBtn').addEventListener('click', async function () {
+  var password = prompt('请输入新密码');
+  if (!password) return;
+  var form = new URLSearchParams({ password: password });
+  var res = await apiFetch('./api/admin/accounts/password', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form.toString() });
+  var data = await res.json();
+  showNotice(res.ok ? '密码已修改，请使用新密码重新登录。' : (data.error || '修改失败'), '提示');
+});
+
 function apiFetch(path, options = {}) {
   const headers = options.headers || {};
   const token = localStorage.getItem('admin_token');
@@ -529,6 +542,8 @@ function apiFetch(path, options = {}) {
 var loginBtn  = document.getElementById('loginBtn');
 var logoutBtn = document.getElementById('logoutBtn');
 var passwordEl= document.getElementById('password');
+var usernameEl= document.getElementById('username');
+var adminRole = 'super';
 
 loginBtn.addEventListener('click', login);
 logoutBtn.addEventListener('click', logout);
@@ -538,12 +553,14 @@ passwordEl.addEventListener('keydown', function (e) {
 
 async function login() {
   var pwd = passwordEl.value;
+  var username = usernameEl.value.trim();
   var msg = document.getElementById('loginMsg');
   msg.textContent = '';
   if (!pwd) { msg.textContent = '请输入密码'; return; }
 
   var form = new URLSearchParams();
   form.append('password', pwd);
+  if (username) form.append('username', username);
 
   try {
     var res = await fetch('./api/auth', {
@@ -555,6 +572,7 @@ async function login() {
     var data = await res.json();
     if (data.success && data.token) {
       localStorage.setItem('admin_token', data.token);
+      adminRole = data.role || 'super';
       showAdmin();
     }
     else msg.textContent = data.error || '登录失败';
@@ -580,6 +598,11 @@ async function logout() {
 function showAdmin() {
   document.getElementById('loginBox').style.display = 'none';
   document.getElementById('adminBox').style.display = 'block';
+  document.getElementById('changeOwnPasswordBtn').style.display = adminRole === 'sub' ? '' : 'none';
+  if (adminRole === 'sub') {
+    var bannedButton = document.querySelector('#statusSeg [data-status="已封禁"]');
+    if (bannedButton) bannedButton.style.display = 'none';
+  }
   switchMainTab('devices');
 }
 
@@ -1008,15 +1031,15 @@ function renderDevices() {
 
     var opHtml;
     if (d.status === '已封禁') {
-      opHtml = '<button class="btn-row-unban btn-unban" data-id="' + d.id + '">解封</button>';
+      opHtml = adminRole === 'super' ? '<button class="btn-row-unban btn-unban" data-id="' + d.id + '">解封</button>' : '—';
     } else if (d.revoked_at) {
       opHtml = '—';
     } else if (d.expires_at === null) {
-      opHtml = '<button class="btn-row-ban btn-ban" data-id="' + d.id + '">封禁</button> ' +
+      opHtml = (adminRole === 'super' ? '<button class="btn-row-ban btn-ban" data-id="' + d.id + '">封禁</button> ' : '') +
                '<button class="btn-row-danger btn-revoke" data-id="' + d.id + '">吊销</button>';
     } else {
       opHtml = '<button class="btn-row-warn btn-extend" data-id="' + d.id + '">延期</button> ' +
-               '<button class="btn-row-ban btn-ban" data-id="' + d.id + '">封禁</button> ' +
+               (adminRole === 'super' ? '<button class="btn-row-ban btn-ban" data-id="' + d.id + '">封禁</button> ' : '') +
                '<button class="btn-row-danger btn-revoke" data-id="' + d.id + '">吊销</button>';
     }
 
@@ -1453,7 +1476,10 @@ function escapeHtml(s) {
   try {
     var res = await apiFetch('./api/auth_check', { credentials: 'same-origin' });
     var data = await res.json();
-    if (data.logged_in) showAdmin();
+    if (data.logged_in) {
+      adminRole = data.role || 'super';
+      showAdmin();
+    }
     else localStorage.removeItem('admin_token');
   } catch (e) {}
 })();
