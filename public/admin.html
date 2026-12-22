@@ -299,7 +299,7 @@
 
   <div id="loginBox" class="card">
     <h2>管理员登录</h2>
-    <input id="username" type="text" placeholder="用户名（从管理员）" autocomplete="username">
+    <input id="username" type="text" placeholder="用户名" autocomplete="username">
     <input id="password" type="password" placeholder="请输入管理密码" autocomplete="current-password">
     <button id="loginBtn">登 录</button>
     <div id="loginMsg"></div>
@@ -387,10 +387,8 @@
     <div class="tab-pane" id="pane-accounts">
       <div class="card section">
         <h3>账户管理</h3>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
-          <input id="newAccountUsername" type="text" placeholder="用户名" style="flex:1;min-width:160px;padding:8px 12px;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:rgba(0,0,0,.35);color:#fff;">
-          <input id="newAccountPassword" type="password" placeholder="密码" style="flex:1;min-width:160px;padding:8px 12px;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:rgba(0,0,0,.35);color:#fff;">
-          <button id="createAccountBtn" class="btn-ghost">创建从管理员</button>
+        <div style="margin-bottom:14px;">
+          <button id="createAccountBtn" class="btn-ghost" title="创建管理员" aria-label="创建管理员" style="width:36px;height:36px;padding:0;font-size:22px;line-height:1;">+</button>
         </div>
         <div id="accountMsg" style="min-height:18px;color:var(--danger);font-size:13px;"></div>
         <div class="table-wrap">
@@ -523,6 +521,31 @@
     </div>
   </div>
 </div>
+
+<div id="createAccountModal" class="modal-mask">
+  <div class="modal-box">
+    <h3>创建管理员</h3>
+    <input id="createAccountUsername" type="text" class="modal-input" placeholder="用户名" autocomplete="username">
+    <input id="createAccountPassword" type="password" class="modal-input" placeholder="密码" autocomplete="new-password">
+    <div class="modal-msg" id="createAccountMsg"></div>
+    <div class="modal-btns">
+      <button class="btn-cancel" id="createAccountCancel" type="button">取消</button>
+      <button class="btn-ok" id="createAccountOk" type="button">确认</button>
+    </div>
+  </div>
+</div>
+
+<div id="changePasswordModal" class="modal-mask">
+  <div class="modal-box">
+    <h3>修改密码</h3>
+    <input id="changePasswordInput" type="password" class="modal-input" placeholder="请输入新密码" autocomplete="new-password">
+    <div class="modal-msg" id="changePasswordMsg"></div>
+    <div class="modal-btns">
+      <button class="btn-cancel" id="changePasswordCancel" type="button">取消</button>
+      <button class="btn-ok" id="changePasswordOk" type="button">确认</button>
+    </div>
+  </div>
+</div>
 <script>
 function showNotice(message, title) {
   document.getElementById('noticeTitle').textContent = title || '提示';
@@ -582,7 +605,8 @@ async function login() {
   var username = usernameEl.value.trim();
   var msg = document.getElementById('loginMsg');
   msg.textContent = '';
-  if (!pwd) { msg.textContent = '请输入密码'; return; }
+  if (!username) { msg.textContent = '请输入用户名'; }
+  if (!pwd) { if (username) msg.textContent = '请输入密码'; return; }
 
   var form = new URLSearchParams();
   form.append('password', pwd);
@@ -1495,17 +1519,39 @@ async function loadAccounts() {
   });
 }
 
-document.getElementById('createAccountBtn').addEventListener('click', async function () {
-  var username = document.getElementById('newAccountUsername').value.trim();
-  var password = document.getElementById('newAccountPassword').value;
-  var msg = document.getElementById('accountMsg');
-  msg.textContent = '';
+var createAccountModal = document.getElementById('createAccountModal');
+var createAccountUsername = document.getElementById('createAccountUsername');
+var createAccountPassword = document.getElementById('createAccountPassword');
+var createAccountMsg = document.getElementById('createAccountMsg');
+
+function closeCreateAccountModal() {
+  createAccountModal.classList.remove('show');
+  createAccountUsername.value = '';
+  createAccountPassword.value = '';
+  createAccountMsg.textContent = '';
+}
+
+document.getElementById('createAccountBtn').addEventListener('click', function () {
+  createAccountMsg.textContent = '';
+  createAccountModal.classList.add('show');
+  createAccountUsername.focus();
+});
+document.getElementById('createAccountCancel').addEventListener('click', closeCreateAccountModal);
+createAccountModal.addEventListener('click', function (event) {
+  if (event.target === this) closeCreateAccountModal();
+});
+document.getElementById('createAccountOk').addEventListener('click', async function () {
+  var username = createAccountUsername.value.trim();
+  var password = createAccountPassword.value;
+  createAccountMsg.textContent = '';
+  if (!username) { createAccountMsg.textContent = '请输入用户名'; createAccountUsername.focus(); return; }
+  if (!password) { createAccountMsg.textContent = '请输入密码'; createAccountPassword.focus(); return; }
+
   var form = new URLSearchParams({ username: username, password: password });
   var res = await apiFetch('/api/admin/accounts', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form.toString() });
   var data = await res.json();
-  if (!res.ok) { msg.textContent = data.error || '创建失败'; return; }
-  document.getElementById('newAccountUsername').value = '';
-  document.getElementById('newAccountPassword').value = '';
+  if (!res.ok) { createAccountMsg.textContent = data.error || '创建失败'; return; }
+  closeCreateAccountModal();
   loadAccounts();
 });
 
@@ -1522,13 +1568,36 @@ document.getElementById('accountBody').addEventListener('click', async function 
   }
 });
 
-document.getElementById('changeOwnPasswordBtn').addEventListener('click', async function () {
-  var password = prompt('请输入新密码');
-  if (!password) return;
+var changePasswordModal = document.getElementById('changePasswordModal');
+var changePasswordInput = document.getElementById('changePasswordInput');
+var changePasswordMsg = document.getElementById('changePasswordMsg');
+
+function closeChangePasswordModal() {
+  changePasswordModal.classList.remove('show');
+  changePasswordInput.value = '';
+  changePasswordMsg.textContent = '';
+}
+
+document.getElementById('changeOwnPasswordBtn').addEventListener('click', function () {
+  changePasswordMsg.textContent = '';
+  changePasswordModal.classList.add('show');
+  changePasswordInput.focus();
+});
+document.getElementById('changePasswordCancel').addEventListener('click', closeChangePasswordModal);
+changePasswordModal.addEventListener('click', function (event) {
+  if (event.target === this) closeChangePasswordModal();
+});
+document.getElementById('changePasswordOk').addEventListener('click', async function () {
+  var password = changePasswordInput.value;
+  changePasswordMsg.textContent = '';
+  if (!password) { changePasswordMsg.textContent = '请输入新密码'; changePasswordInput.focus(); return; }
+
   var form = new URLSearchParams({ password: password });
   var res = await apiFetch('/api/admin/accounts/password', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form.toString() });
   var data = await res.json();
-  showNotice(res.ok ? '密码已修改，请使用新密码重新登录。' : (data.error || '修改失败'), '提示');
+  if (!res.ok) { changePasswordMsg.textContent = data.error || '修改失败'; return; }
+  closeChangePasswordModal();
+  showNotice('密码已修改，请使用新密码重新登录。', '提示');
 });
 
 (async function init() {
