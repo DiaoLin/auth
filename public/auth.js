@@ -49,6 +49,7 @@
   var retryCount = 3;
   var retryDelay = 1500;
   var networkMonitorDelay = 10000;
+  var bfCacheRestoreCheckPending = false;
 
   function onPopStateBack() {
     if (backGuardActive) {
@@ -279,19 +280,24 @@
     networkRecoveryTimer = setInterval(function () {
       if (!networkFailureShown) return;
       checkOnce().then(function (status) {
-        if (status === 'ok') {
-          clearInterval(networkRecoveryTimer);
-          networkRecoveryTimer = null;
-          networkFailureShown = false;
-          if (networkOverlay) networkOverlay.style.display = 'none';
-          unmuteAll();
-          disableBackInterception();
-          stopped = false;
-          connectSSE();
-          startNetworkMonitor();
-        }
+        if (status === 'ok') recoverFromNetworkFailure();
       });
     }, 3000);
+  }
+
+  function recoverFromNetworkFailure() {
+    if (!networkFailureShown) return;
+    if (networkRecoveryTimer) {
+      clearInterval(networkRecoveryTimer);
+      networkRecoveryTimer = null;
+    }
+    networkFailureShown = false;
+    if (networkOverlay) networkOverlay.style.display = 'none';
+    unmuteAll();
+    disableBackInterception();
+    stopped = false;
+    connectSSE();
+    startNetworkMonitor();
   }
 
   function buildOverlay(id, title, bodyText, withButton) {
@@ -535,31 +541,38 @@
   document.addEventListener('visibilitychange', function () {
     if (revokedShown || bannedShown) return;
     if (document.visibilityState === 'visible') {
+      if (bfCacheRestoreCheckPending) return;
       start();
     } else {
       stop();
     }
   });
   window.addEventListener('pagehide', stop);
+  window.addEventListener('pageshow', function (e) {
+    if (!e.persisted || revokedShown || bannedShown) return;
+    bfCacheRestoreCheckPending = true;
+    checkOnce().then(function (status) {
+      bfCacheRestoreCheckPending = false;
+      if (status === 'ok') {
+        if (networkFailureShown) {
+          recoverFromNetworkFailure();
+        } else {
+          stopped = false;
+          connectSSE();
+          startNetworkMonitor();
+        }
+      } else if (status === 'retry') {
+        showNetworkFailure();
+      }
+    });
+  });
   window.addEventListener('offline', function () {
     if (!revokedShown && !bannedShown) showNetworkFailure();
   });
   window.addEventListener('online', function () {
     if (networkFailureShown) {
       checkOnce().then(function (status) {
-        if (status === 'ok') {
-          if (networkRecoveryTimer) {
-            clearInterval(networkRecoveryTimer);
-            networkRecoveryTimer = null;
-          }
-          networkFailureShown = false;
-          if (networkOverlay) networkOverlay.style.display = 'none';
-          unmuteAll();
-          disableBackInterception();
-          stopped = false;
-          connectSSE();
-          startNetworkMonitor();
-        }
+        if (status === 'ok') recoverFromNetworkFailure();
       });
     }
   });
