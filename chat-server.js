@@ -339,11 +339,10 @@ export function createChatRouter(query) {
 export function initWebSocket(server, query) {
   const wss = new WebSocketServer({ noServer: true });
 
-  server.on('upgrade', async (request, socket, head) => {
+  async function handleUpgrade(request, socket, head) {
     const url = new URL(request.url, `http://${request.headers.host}`);
     if (url.pathname !== '/api/chat/ws') {
-      socket.destroy();
-      return;
+      return false;
     }
 
     const token = url.searchParams.get('token');
@@ -375,7 +374,8 @@ export function initWebSocket(server, query) {
       socket.write('HTTP/1.1 500 Internal Server Error\r\n\r\n');
       socket.destroy();
     }
-  });
+    return true;
+  }
 
   const clients = new Set();
 
@@ -440,5 +440,5 @@ export function initWebSocket(server, query) {
     });
   });
 
-  return wss;
+  return { handleUpgrade, wss };
 }
