@@ -348,14 +348,6 @@ app.use(cors({
 app.use(express.urlencoded({ extended: false, limit: '32kb' }));
 app.use(express.json({ limit: '32kb' }));
 
-// Proxy pages may need cross-origin isolation for some transports/features.
-app.use('/proxy', (req, res, next) => {
-  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
-  res.setHeader('Cross-Origin-Embedder-Policy', 'credentialless');
-  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
-  next();
-});
-
 app.use(
   express.static(path.join(__dirname, 'public'), {
     index: 'index.html',
