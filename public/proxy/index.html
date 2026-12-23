@@ -298,12 +298,12 @@
         }
         #home-btn-nav:hover { color: var(--accent); }
 
-        #direct-btn.active {
+        #direct-btn.active, #ua-btn.active {
           border-color: var(--accent);
           box-shadow: 0 0 10px var(--accent-glow);
           background: rgba(255,255,255,0.05);
         }
-        #direct-btn.active svg { stroke: var(--accent); opacity: 1; }
+        #direct-btn.active svg, #ua-btn.active svg { stroke: var(--accent); opacity: 1; }
 
         .proxy-nav.collapsed { display: none !important; }
         #nav-expand-btn {
@@ -1121,6 +1121,7 @@
                             <button id="home-btn-nav" title="Home"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg></button>
                         </div>
                         <button id="direct-btn" title="直连/代理切换"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="7 9 20 9 20 5"/><polyline points="17 15 4 15 4 19"/></svg></button>
+                        <button id="ua-btn" title="切换电脑版/手机版"></button>
                         <button id="open-external-btn" title="跳转到当前网址"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7"/><path d="M7 7h10v10"/></svg></button>
                         <button id="devtools-btn" title="DevTools"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg></button>
                         <button id="wisp-settings-btn" title="Proxy Settings"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
@@ -1243,6 +1244,70 @@
                 window.open(target, '_blank', 'noopener,noreferrer');
             };
 
+            const uaBtn = document.getElementById('ua-btn');
+            const UA_DESKTOP = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+            const UA_MOBILE = 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+            const ICON_MONITOR = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>';
+            const ICON_PHONE = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"/><line x1="11" y1="18" x2="13" y2="18"/></svg>';
+            const isDesktopUA = !/Mobile|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+            window.__uaMode = isDesktopUA ? 'desktop' : 'mobile';
+
+            function currentSpoofUA() {
+                if (window.__uaMode === 'desktop') return UA_DESKTOP;
+                // mobile mode: if device is already mobile use its real UA, else use a mobile UA
+                return isDesktopUA ? UA_MOBILE : navigator.userAgent;
+            }
+
+            function syncUaBtn() {
+                if (!uaBtn) return;
+                if (window.__uaMode === 'desktop') {
+                    uaBtn.innerHTML = ICON_PHONE;
+                    uaBtn.title = '切换手机版UA';
+                    uaBtn.classList.add('active');
+                } else {
+                    uaBtn.innerHTML = ICON_MONITOR;
+                    uaBtn.title = '切换电脑版UA';
+                    uaBtn.classList.remove('active');
+                }
+            }
+
+            window.__applyUaSpoof = function(frameWindow) {
+                try {
+                    if (!frameWindow || frameWindow === window) return;
+                    // Don't spoof home page
+                    const href = frameWindow.location.href || '';
+                    if (href === window.__HOME_PAGE_URL || href.endsWith('/proxy/home.html')) return;
+                    const ua = currentSpoofUA();
+                    const nav = frameWindow.navigator;
+                    if (!nav) return;
+                    const def = (obj, prop, value) => {
+                        try { Object.defineProperty(obj, prop, { get: () => value, configurable: true }); } catch (_) {}
+                    };
+                    def(nav, 'userAgent', ua);
+                    def(nav, 'appVersion', ua.replace(/^Mozilla\//, ''));
+                    def(nav, 'platform', window.__uaMode === 'desktop' ? 'Win32' : 'Linux armv8l');
+                    def(nav, 'vendor', 'Google Inc.');
+                    def(nav, 'maxTouchPoints', window.__uaMode === 'desktop' ? 0 : 5);
+                    if (window.__uaMode === 'desktop') {
+                        def(nav, 'userAgentData', { mobile: false, platform: 'Windows', brands: [{brand:'Chromium',version:'131'},{brand:'Google Chrome',version:'131'}], getHighEntropyValues: async () => ({ platform:'Windows', mobile:false }) });
+                    } else {
+                        def(nav, 'userAgentData', { mobile: true, platform: 'Android', brands: [{brand:'Chromium',version:'131'},{brand:'Google Chrome',version:'131'}], getHighEntropyValues: async () => ({ platform:'Android', mobile:true }) });
+                    }
+                } catch (_) {}
+            };
+
+            uaBtn.onclick = () => {
+                window.__uaMode = window.__uaMode === 'desktop' ? 'mobile' : 'desktop';
+                syncUaBtn();
+                const tab = getActiveTab();
+                if (tab) {
+                    const target = (tab.url && !isHomeUrl(tab.url)) ? tab.url : window.__HOME_PAGE_URL;
+                    if (isHomeUrl(target) || !tab.url) navigateHome(tab);
+                    else loadTabUrl(tab, target, true);
+                }
+            };
+            syncUaBtn();
+
             elements.skipBtn.onclick = () => {
                 const tab = getActiveTab();
                 if (tab) {
@@ -1357,6 +1422,8 @@
                 if (tab.id === activeTabId) {
                     showIframeLoading(false);
                 }
+
+                try { if (window.__applyUaSpoof) window.__applyUaSpoof(frame.frame.contentWindow); } catch (_) {}
 
                 try {
                     const cw = frame.frame.contentWindow;
