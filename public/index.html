@@ -106,13 +106,13 @@
     </div>
     <div class="quick-title">快 速 访 问</div>
     <div class="quick-links">
-      <a class="quick-btn chat" href="./chat.html"><span class="icon">💬</span>聊天室</a>
-      <a class="quick-btn baidu" href="https://www.baidu.com"><span class="icon">🔍</span>百度</a>
-      <a class="quick-btn kuaishou" href="https://www.kuaishou.com"><span class="icon">🎬</span>快手</a>
-      <a class="quick-btn deepseek" href="https://chat.deepseek.com"><span class="icon">🤖</span>DeepSeek</a>
+      <a class="quick-btn chat" href="/proxy/?url=%2Fchat.html"><span class="icon">💬</span>聊天室</a>
+      <a class="quick-btn baidu" href="/proxy/?url=https%3A%2F%2Fwww.baidu.com%2F"><span class="icon">🔍</span>百度</a>
+      <a class="quick-btn kuaishou" href="/proxy/?url=https%3A%2F%2Fwww.kuaishou.com%2F"><span class="icon">🎬</span>快手</a>
+      <a class="quick-btn deepseek" href="/proxy/?url=https%3A%2F%2Fchat.deepseek.com%2F"><span class="icon">🤖</span>DeepSeek</a>
     </div>
     <div class="pvz-row">
-      <a class="pvz-btn" href="./pvz/pvz.html">植物大战僵尸：年度版</a>
+      <a class="pvz-btn" href="/proxy/?url=%2Fpvz%2Fpvz.html">植物大战僵尸：年度版</a>
     </div>
   </div>
 
@@ -230,6 +230,10 @@
     }
   });
 
+  function toProxy(url) {
+    return '/proxy/?url=' + encodeURIComponent(url);
+  }
+
   function go() {
     let url = input.value.trim();
     if (!url) {
@@ -239,7 +243,7 @@
     }
     if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
     sessionStorage.setItem(STORAGE_KEY, input.value.trim());
-    window.location.href = url;
+    window.location.href = toProxy(url);
   }
 
   goBtn.addEventListener('click', go);
