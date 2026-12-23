@@ -12,6 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import { createChatRouter, initWebSocket } from './chat-server.js'; // 引入聊天模块（具名导入工厂函数）
+import { server as wispServer } from '@mercuryworkshop/wisp-js/server';
 import { createCloudSavesRouter, initCloudSavesDb } from './cloud-saves.js';
 
 /* ============================================================
@@ -946,9 +947,28 @@ async function main() {
   const server = http.createServer(app);
   
   // 2. 将 query 函数传入 WebSocket 初始化逻辑中
-  initWebSocket(server, query);
+  const chatWs = initWebSocket(server, query);
 
-  // 3. 监听端口
+  // 3. Wisp + Chat WebSocket upgrade routing (same port)
+  server.on('upgrade', async (req, socket, head) => {
+    try {
+      const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+      if (url.pathname === '/api/chat/ws') {
+        const handled = await chatWs.handleUpgrade(req, socket, head);
+        if (handled) return;
+      }
+      if (url.pathname.startsWith('/wisp/')) {
+        wispServer.routeRequest(req, socket, head);
+        return;
+      }
+      socket.destroy();
+    } catch (e) {
+      console.error('[upgrade] error:', e);
+      try { socket.destroy(); } catch (_) {}
+    }
+  });
+
+  // 4. 监听端口
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`Server running on port ${PORT}`);
   });

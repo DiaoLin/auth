@@ -1,0 +1,10 @@
+const WISP_SERVERS = [
+    { name: "cloud.jzrm.us.ci:5005", url: "wss://cloud.jzrm.us.ci:5005/wisp/" },
+    { name: "devauth.us.ci", url: "wss://devauth.us.ci/wisp/" },
+    { name: "DefinitelyScience (GUST)", url: "wss://definitelyscience.com/wisp/" },
+    { name: "Anura (GUST)", url: "wss://anura.pro/" },
+    { name: "Hydrovolter", url: "wss://admin.proxy.hydrovolter.com/scramjet/wisp/" },
+    { name: "Terbium (GUST)", url: "wss://wisp.terbiumon.top/wisp/" },
+    { name: "MercuryWorkshop (GUST)", url: "wss://wisp.mercurywork.shop/" },
+    { name: "本机同端口（/wisp/）", url: (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/wisp/" },
+];
