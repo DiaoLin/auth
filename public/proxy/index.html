@@ -1650,16 +1650,37 @@
             showIframeLoading(false);
         }
 
-        function normalizeInputUrl(input) {
+        function normalizeInputUrl(input, base) {
             let out = (input || '').trim();
             if (!out) return '';
             if (/^https?:\/\//i.test(out)) return out;
+            if (out.startsWith('//')) return location.protocol + out;
             if (out.startsWith('/')) return new URL(out, location.origin).href;
+
+            // Relative paths: resolve against current tab URL (or site origin)
+            let baseUrl = base || (getActiveTab && getActiveTab()?.url) || location.origin + '/';
+            try {
+                const b = new URL(baseUrl, location.origin);
+                // Don't resolve site-relative paths against the proxy shell/home page
+                if (b.pathname.startsWith('/proxy/')) baseUrl = location.origin + '/';
+            } catch (_) { baseUrl = location.origin + '/'; }
+            const isRelative = out.startsWith('./') || out.startsWith('../') || out.startsWith('?') || out.startsWith('#');
+            if (isRelative) {
+                try { return new URL(out, baseUrl).href; } catch (_) {}
+            }
+
+            // Looks like domain/path without scheme (e.g. example.com, example.com/a)
+            if (/^[a-zA-Z0-9][a-zA-Z0-9.-]+\.[a-zA-Z]{2,}([/:?#].*)?$/.test(out) || /^localhost([/:?#]|$)/.test(out)) {
+                return `https://${out}`;
+            }
+
+            // Relative file/path like "foo.html" or "a/b" -> resolve against base
+            if (!out.includes(' ')) {
+                try { return new URL(out, baseUrl).href; } catch (_) {}
+            }
+
             const savedEngine = localStorage.getItem('gl_search_engine') || 'https://duckduckgo.com/?q=';
-            out = out.includes('.') && !out.includes(' ')
-                ? `https://${out}`
-                : `${savedEngine}${encodeURIComponent(out)}`;
-            return out;
+            return `${savedEngine}${encodeURIComponent(out)}`;
         }
 
         function isSameOriginUrl(url) {
