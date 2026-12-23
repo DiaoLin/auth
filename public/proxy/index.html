@@ -72,6 +72,7 @@
           background: var(--bg);
           overflow: hidden;
           min-width: 0;
+          position: relative;
         }
 
         /* ── BROWSER TABS ROW ── */
@@ -297,6 +298,34 @@
         }
         #home-btn-nav:hover { color: var(--accent); }
 
+        #direct-btn.active {
+          border-color: var(--accent);
+          box-shadow: 0 0 10px var(--accent-glow);
+          background: rgba(255,255,255,0.05);
+        }
+        #direct-btn.active svg { stroke: var(--accent); opacity: 1; }
+
+        .proxy-nav.collapsed { display: none !important; }
+        #nav-expand-btn {
+          position: absolute;
+          top: 8px;
+          right: 10px;
+          z-index: 1200;
+          width: 32px;
+          height: 32px;
+          border-radius: 8px;
+          border: 1px solid var(--border);
+          background: rgba(0,0,0,0.55);
+          color: var(--text-dim);
+          cursor: pointer;
+          display: none;
+          align-items: center;
+          justify-content: center;
+          backdrop-filter: blur(6px);
+        }
+        #nav-expand-btn:hover { border-color: var(--accent); color: var(--accent); box-shadow: 0 0 10px var(--accent-glow); }
+        #nav-expand-btn svg { width: 14px; height: 14px; stroke: currentColor; }
+
         /* ── LOADING BAR ── */
         .loading-bar-container {
           height: 2px;
@@ -325,6 +354,7 @@
           position: absolute;
           top: 0;
           left: 0;
+          background: #fff;
         }
         .iframe-container iframe.hidden { display: none; }
         .iframe-container iframe.loading {
@@ -699,6 +729,17 @@
         }
         /* --- END STANDALONE LAYOUT OVERRIDES --- */
 
+            /* Android-style chat notification */
+        .notify-wrap { position: fixed; top: 14px; right: 14px; z-index: 10000; display: flex; flex-direction: column; gap: 10px; width: min(360px, calc(100vw - 28px)); pointer-events: none; }
+        .notify-card { pointer-events: auto; display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; background: #f3f5f7; color: #1f1f1f; border-radius: 28px; box-shadow: 0 8px 24px rgba(0,0,0,.28); cursor: pointer; animation: notifyIn .22s ease-out; border: 1px solid rgba(0,0,0,.06); font-family: -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+        .notify-icon { width: 38px; height: 38px; border-radius: 12px; background: #1a6b62; color: #fff; display:flex; align-items:center; justify-content:center; font-size: 18px; flex: 0 0 38px; }
+        .notify-body { min-width: 0; flex: 1; }
+        .notify-title-row { display:flex; align-items:baseline; justify-content:space-between; gap:10px; margin-bottom: 2px; }
+        .notify-app { font-size: 12px; color: #5f6368; font-weight: 500; }
+        .notify-time { font-size: 12px; color: #5f6368; white-space: nowrap; }
+        .notify-title { font-size: 15px; font-weight: 600; color: #202124; line-height: 1.3; margin-bottom: 2px; word-break: break-word; }
+        .notify-text { font-size: 14px; color: #444746; line-height: 1.4; word-break: break-word; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+        @keyframes notifyIn { from { transform: translateY(-18px) scale(.96); opacity: 0; } to { transform: translateY(0) scale(1); opacity: 1; } }
     </style>
 </head>
 <body>
@@ -730,6 +771,7 @@
             </div>
         </div>
 
+    <div class="notify-wrap" id="notifyWrap"></div>
     <script src="../auth.js"></script>
     <script>
         function sendThemeToIframe() {
@@ -1070,7 +1112,7 @@
             root.innerHTML = `
                 <div class="browser-container">
                     <div class="browser-tabs" id="tabs-container"></div>
-                    <div class="proxy-nav">
+                    <div class="proxy-nav" id="proxy-nav">
                         <button id="back-btn" title="Back"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg></button>
                         <button id="fwd-btn" title="Forward"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg></button>
                         <button id="reload-btn" title="Reload"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button>
@@ -1078,9 +1120,13 @@
                             <input class="bar" id="address-bar" autocomplete="off" placeholder="Search or enter URL">
                             <button id="home-btn-nav" title="Home"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg></button>
                         </div>
+                        <button id="direct-btn" title="直连/代理切换"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="7 9 20 9 20 5"/><polyline points="17 15 4 15 4 19"/></svg></button>
+                        <button id="open-external-btn" title="跳转到当前网址"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7"/><path d="M7 7h10v10"/></svg></button>
                         <button id="devtools-btn" title="DevTools"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg></button>
                         <button id="wisp-settings-btn" title="Proxy Settings"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+                        <button id="nav-collapse-btn" title="折叠地址栏"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 12 7 20 14"/></svg></button>
                     </div>
+                    <button id="nav-expand-btn" title="展开地址栏" style="display:none;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 10 12 17 20 10"/></svg></button>
                     <div class="loading-bar-container"><div class="loading-bar" id="loading-bar"></div></div>
                     <div class="iframe-container" id="iframe-container">
                         <div id="loading" class="message-container" style="display: none;">
@@ -1110,17 +1156,17 @@
 
             elements.backBtn.onclick = () => {
                 const tab = getActiveTab();
-                if (!tab || tab.historyIndex <= 0) return; 
+                if (!tab) return;
+                if (tab.direct) {
+                    try { tab.frame.frame.contentWindow.history.back(); } catch (_) {}
+                    return;
+                }
+                if (tab.historyIndex <= 0) return; 
                 tab._navigating = true;
                 tab.historyIndex--;
                 const target = tab.historyStack[tab.historyIndex];
                 if (target === 'newtab') {
-                    tab.frame.frame.src = window.__HOME_PAGE_URL;
-                    tab.title = "主页";
-                    tab.url = "";
-                    tab.favicon = null;
-                    updateTabsUI();
-                    updateAddressBar();
+                    navigateHome(tab);
                 } else {
                     tab.frame.go(target);
                 }
@@ -1128,36 +1174,74 @@
             };
             elements.fwdBtn.onclick = () => {
                 const tab = getActiveTab();
-                if (!tab || tab.historyIndex >= tab.historyStack.length - 1) return; 
+                if (!tab) return;
+                if (tab.direct) {
+                    try { tab.frame.frame.contentWindow.history.forward(); } catch (_) {}
+                    return;
+                }
+                if (tab.historyIndex >= tab.historyStack.length - 1) return; 
                 tab._navigating = true;
                 tab.historyIndex++;
                 const target = tab.historyStack[tab.historyIndex];
                 if (target === 'newtab') {
-                    tab.frame.frame.src = window.__HOME_PAGE_URL;
-                    tab.title = "主页";
-                    tab.url = "";
-                    tab.favicon = null;
-                    updateTabsUI();
-                    updateAddressBar();
+                    navigateHome(tab);
                 } else {
                     tab.frame.go(target);
                 }
                 setTimeout(() => { tab._navigating = false; }, 500);
             };
-            elements.reloadBtn.onclick = () => getActiveTab()?.frame.reload();
+            elements.reloadBtn.onclick = () => {
+                const tab = getActiveTab();
+                if (!tab) return;
+                if (tab.direct) {
+                    if (tab.url && !isHomeUrl(tab.url)) loadTabUrl(tab, tab.url, true);
+                    else navigateHome(tab);
+                } else {
+                    tab.frame.reload();
+                }
+            };
             document.getElementById('home-btn-nav').onclick = () => {
                 const tab = getActiveTab();
-                if (tab) {
-                    tab.frame.frame.src = window.__HOME_PAGE_URL;
-                    tab.title = "主页";
-                    tab.url = "";
-                    tab.favicon = null;
-                    updateTabsUI();
-                    updateAddressBar();
-                }
+                if (tab) navigateHome(tab);
             };
             document.getElementById('devtools-btn').onclick = toggleDevTools;
             document.getElementById('wisp-settings-btn').onclick = openSettings;
+
+            const navEl = document.getElementById('proxy-nav');
+            const expandBtn = document.getElementById('nav-expand-btn');
+            document.getElementById('nav-collapse-btn').onclick = () => {
+                navEl.classList.add('collapsed');
+                expandBtn.style.display = 'flex';
+            };
+            expandBtn.onclick = () => {
+                navEl.classList.remove('collapsed');
+                expandBtn.style.display = 'none';
+            };
+
+            const directBtn = document.getElementById('direct-btn');
+            directBtn.onclick = () => {
+                const tab = getActiveTab();
+                if (!tab) return;
+                tab.direct = !tab.direct;
+                directBtn.classList.toggle('active', !!tab.direct);
+                // reload current page in the new mode
+                const target = (tab.url && !isHomeUrl(tab.url)) ? tab.url : window.__HOME_PAGE_URL;
+                if (isHomeUrl(target) || !tab.url) {
+                    navigateHome(tab);
+                } else {
+                    loadTabUrl(tab, target, true);
+                }
+                updateTabsUI();
+                updateAddressBar();
+            };
+
+            document.getElementById('open-external-btn').onclick = () => {
+                const tab = getActiveTab();
+                if (!tab) return;
+                const target = (tab.url && !isHomeUrl(tab.url)) ? tab.url : '';
+                if (!target) return;
+                window.open(target, '_blank', 'noopener,noreferrer');
+            };
 
             elements.skipBtn.onclick = () => {
                 const tab = getActiveTab();
@@ -1178,8 +1262,14 @@
                 }
             });
 
-            createTab(true);
-            checkHashParameters();
+            const initialUrl = new URLSearchParams(window.location.search).get('url') || (window.location.hash ? decodeURIComponent(window.location.hash.substring(1)) : '');
+            if (initialUrl) {
+                createTab(true);
+                handleSubmit(initialUrl);
+                history.replaceState(null, null, location.pathname);
+            } else {
+                createTab(true);
+            }
 
             window.addEventListener('resize', () => {
                 if (tabs.length > 0) updateTabsUI();
@@ -1196,9 +1286,10 @@
             const tab = {
                 id: nextTabId++,
                 title: "主页",
-                url: "NT.html",
+                url: "",
                 frame,
                 loading: false,
+                direct: false,
                 favicon: null,
                 skipTimeout: null,
                 loadStartTime: null,
@@ -1210,11 +1301,12 @@
             frame.frame.src = window.__HOME_PAGE_URL;
 
             frame.addEventListener("urlchange", (e) => {
-                tab.url = e.url;
+                const nextUrl = e.url || e.detail?.url || tab.frame?.url || '';
+                if (nextUrl) tab.url = nextUrl;
 
-                if (!tab._navigating) {
+                if (!tab._navigating && nextUrl) {
                     tab.historyStack = tab.historyStack.slice(0, tab.historyIndex + 1);
-                    tab.historyStack.push(e.url);
+                    tab.historyStack.push(nextUrl);
                     tab.historyIndex = tab.historyStack.length - 1;
                 }
 
@@ -1226,12 +1318,12 @@
                 }
 
                 try {
-                    const urlObj = new URL(e.url);
+                    const urlObj = new URL(tab.url);
                     tab.title = urlObj.hostname;
                     tab.favicon = `https://www.google.com/s2/favicons?domain=${urlObj.hostname}&sz=32`;
                 } catch {
-                    tab.title = "Browsing";
-                    tab.favicon = null;
+                    if (tab.url && !tab.url.startsWith('blob:')) tab.title = "Browsing";
+                    tab.favicon = tab.favicon || null;
                 }
                 
                 updateTabsUI();
@@ -1282,16 +1374,52 @@
                     }
                 } catch(e) { /* cross-origin frame, scramjet handles it */ }
 
-                try {
-                    const title = frame.frame.contentWindow.document.title;
-                    if (title) tab.title = title;
-                } catch { }
+                // Fallback: if urlchange didn't provide a decoded URL, try scramjet frame state.
+                if (!tab.url || tab.url === 'NT.html') {
+                    try {
+                        const decoded = tab.frame?.url || tab.frame?.location?.href || '';
+                        if (decoded && !decoded.startsWith('about:') && !decoded.includes('/scramjet/')) {
+                            tab.url = decoded;
+                        }
+                    } catch (_) {}
+                }
 
-                const href = frame.frame.contentWindow?.location?.href || '';
-                if (href === window.__HOME_PAGE_URL || href.includes('NT.html') || href.endsWith('/index.html')) {
+                let href = '';
+                try { href = frame.frame.contentWindow?.location?.href || ''; } catch (_) {}
+
+                const isHome = href === window.__HOME_PAGE_URL || href.endsWith('/proxy/home.html') || (!tab.direct && href.endsWith('/home.html')) || (!tab.direct && tab.url === window.__HOME_PAGE_URL);
+                if (isHome) {
                     tab.title = "主页";
                     tab.url = "";
                     tab.favicon = null;
+                } else {
+                    let gotTitle = false;
+                    try {
+                        const title = frame.frame.contentWindow.document.title;
+                        if (title) {
+                            tab.title = tab.direct ? `[直连] ${title}` : title;
+                            gotTitle = true;
+                        }
+                    } catch { }
+                    if (!gotTitle && tab.url) {
+                        try {
+                            const host = new URL(tab.url).hostname;
+                            tab.title = tab.direct ? `[直连] ${host}` : (tab.title || host);
+                        } catch (_) {}
+                    }
+                    if (!tab.favicon && tab.url) {
+                        try {
+                            const host = new URL(tab.url).hostname;
+                            if (host) tab.favicon = `https://www.google.com/s2/favicons?domain=${host}&sz=32`;
+                        } catch (_) {}
+                    }
+                    // For direct mode cross-origin navigations, sync displayed URL if readable.
+                    if (tab.direct) {
+                        try {
+                            const real = frame.frame.contentWindow.location.href;
+                            if (real && real !== 'about:blank') tab.url = real;
+                        } catch (_) { /* cross-origin: keep known url */ }
+                    }
                 }
 
                 updateTabsUI();
@@ -1334,6 +1462,8 @@
                     const elapsed = Date.now() - tab.loadStartTime;
                     if (elapsed > 3000) skipBtn.style.display = 'inline-block';
                 }
+                const directBtn = document.getElementById('direct-btn');
+                if (directBtn) directBtn.classList.toggle('active', !!tab.direct);
             }
 
             updateTabsUI();
@@ -1438,22 +1568,65 @@
             }
         }
 
-        function handleSubmit(url) {
-            const tab = getActiveTab();
-            let input = url ?? document.getElementById("address-bar").value.trim();
-            if (!input) return;
+        function isHomeUrl(url) {
+            return !url || url === window.__HOME_PAGE_URL || url === 'NT.html' || (typeof url === 'string' && url.endsWith('/index.html') && url.includes(location.origin));
+        }
 
-            if (!input.startsWith('http')) {
-                const savedEngine = localStorage.getItem('gl_search_engine') || 'https://duckduckgo.com/?q=';
-                input = input.includes('.') && !input.includes(' ') 
-                    ? `https://${input}`
-                    : `${savedEngine}${encodeURIComponent(input)}`;
-            }
-            
+        function navigateHome(tab) {
+            tab.url = "";
+            tab.title = "主页";
+            tab.favicon = null;
+            tab.loading = false;
+            tab.frame.frame.src = window.__HOME_PAGE_URL;
+            updateTabsUI();
+            updateAddressBar();
+            showIframeLoading(false);
+        }
+
+        function normalizeInputUrl(input) {
+            let out = (input || '').trim();
+            if (!out) return '';
+            if (/^https?:\/\//i.test(out)) return out;
+            if (out.startsWith('/')) return new URL(out, location.origin).href;
+            const savedEngine = localStorage.getItem('gl_search_engine') || 'https://duckduckgo.com/?q=';
+            out = out.includes('.') && !out.includes(' ')
+                ? `https://${out}`
+                : `${savedEngine}${encodeURIComponent(out)}`;
+            return out;
+        }
+
+        function isSameOriginUrl(url) {
+            try { return new URL(url, location.href).origin === location.origin; } catch (_) { return false; }
+        }
+
+        function loadTabUrl(tab, url, keepMode = false) {
+            const input = normalizeInputUrl(url);
+            if (!input) return;
+            // 站内路径默认直连，站外默认代理；手动切换后重载时保留模式
+            if (!keepMode) tab.direct = isSameOriginUrl(input);
+            const directBtn = document.getElementById('direct-btn');
+            if (directBtn && tab.id === activeTabId) directBtn.classList.toggle('active', !!tab.direct);
             tab.loading = true;
+            tab.url = input;
+            tab.title = (tab.direct ? '[直连] ' : '') + (new URL(input).hostname || 'Browsing');
             showIframeLoading(true, input);
             updateLoadingBar(tab, 10);
-            tab.frame.go(input);
+            updateTabsUI();
+            updateAddressBar();
+            if (tab.direct) {
+                try { tab.frame.frame.removeAttribute('srcdoc'); } catch (_) {}
+                tab.frame.frame.src = input;
+            } else {
+                tab.frame.go(input);
+            }
+        }
+
+        function handleSubmit(url) {
+            const tab = getActiveTab();
+            if (!tab) return;
+            const raw = url ?? document.getElementById("address-bar").value.trim();
+            if (!raw) return;
+            loadTabUrl(tab, raw, false);
         }
 
         function updateLoadingBar(tab, percent) {
@@ -1685,6 +1858,13 @@
         }
 
         async function checkHashParameters() {
+            const params = new URLSearchParams(window.location.search);
+            const q = params.get('url');
+            if (q) {
+                handleSubmit(q);
+                history.replaceState(null, null, location.pathname);
+                return;
+            }
             if (window.location.hash) {
                 const hash = decodeURIComponent(window.location.hash.substring(1));
                 if (hash) handleSubmit(hash);
@@ -1770,7 +1950,7 @@
                 }
             };
 
-            window.__HOME_PAGE_URL = new URL('../index.html', location.href).toString();
+            window.__HOME_PAGE_URL = new URL('./home.html', location.href).toString();
 
             try {
                 _piMark('pi-s1', 'active');
@@ -1853,6 +2033,85 @@
             }
         }
         // ---END PROXY BROWSER LOGIC---
+
+        // Chat notifications (Android-style)
+        (function initChatNotifications() {
+            const token = localStorage.getItem('device_token');
+            if (!token) return;
+            const wrap = document.getElementById('notifyWrap');
+            if (!wrap) return;
+            let myDeviceName = null;
+            let ws = null;
+            let closed = false;
+
+            function esc(str) {
+                return String(str ?? '')
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;')
+                    .replace(/'/g, '&#39;');
+            }
+
+            function showChatNotification(message) {
+                const card = document.createElement('div');
+                card.className = 'notify-card';
+                const sender = (message.sender_alias && message.sender_alias !== message.sender_name)
+                    ? `${message.sender_alias} (${message.sender_name})`
+                    : (message.sender_name || '新消息');
+                const time = new Date(message.created_at || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                card.innerHTML = `
+                    <div class="notify-icon">💬</div>
+                    <div class="notify-body">
+                        <div class="notify-title-row">
+                            <div class="notify-app">聊天室</div>
+                            <div class="notify-time">${esc(time)}</div>
+                        </div>
+                        <div class="notify-title">${esc(sender)}</div>
+                        <div class="notify-text">${esc(message.content || '')}</div>
+                    </div>`;
+                card.onclick = () => {
+                    window.open('/chat.html', '_blank');
+                    card.remove();
+                };
+                wrap.prepend(card);
+                setTimeout(() => { if (card.isConnected) card.remove(); }, 5000);
+            }
+
+            async function fetchMe() {
+                try {
+                    const res = await fetch('/api/chat/me', { headers: { 'Authorization': `Bearer ${token}` } });
+                    if (!res.ok) return;
+                    const data = await res.json();
+                    myDeviceName = data?.me?.device_name || null;
+                } catch (_) {}
+            }
+
+            function connect() {
+                if (closed) return;
+                try {
+                    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+                    ws = new WebSocket(`${proto}//${location.host}/api/chat/ws?token=${encodeURIComponent(token)}`);
+                } catch (_) {
+                    setTimeout(connect, 3000);
+                    return;
+                }
+                ws.onmessage = (e) => {
+                    try {
+                        const data = JSON.parse(e.data);
+                        if (data.type === 'new_message' && data.message) {
+                            if (myDeviceName && data.message.sender_name === myDeviceName) return;
+                            showChatNotification(data.message);
+                        }
+                    } catch (_) {}
+                };
+                ws.onclose = () => { if (!closed) setTimeout(connect, 3000); };
+                ws.onerror = () => { try { ws.close(); } catch (_) {} };
+            }
+
+            fetchMe().finally(connect);
+            window.addEventListener('beforeunload', () => { closed = true; try { ws && ws.close(); } catch (_) {} });
+        })();
 
         proxyInit();
     </script>
