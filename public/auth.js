@@ -11,9 +11,21 @@
   var TOKEN_KEY   = 'device_token';
 
   var audioContexts = [];
+  var muteObserver = null;
+  var muteObserverInstalled = false;
   (function hijackAudio() {
     var OriginalAC = window.AudioContext || window.webkitAudioContext;
     if (!OriginalAC) return;
+
+    if (OriginalAC.prototype && typeof OriginalAC.prototype.resume === 'function') {
+      try {
+        var origResume = OriginalAC.prototype.resume;
+        OriginalAC.prototype.resume = function () {
+          if (window.__tokenGuardMuted) return Promise.resolve();
+          return origResume.apply(this, arguments);
+        };
+      } catch (e) {}
+    }
 
     function WrappedAC() {
       if (window.__tokenGuardMuted) throw new Error('Audio is disabled.');
@@ -33,6 +45,17 @@
       if (window.__tokenGuardMuted) return Promise.resolve();
       return origPlay.apply(this, arguments);
     };
+  })();
+
+  (function hijackSpeech() {
+    if (!window.speechSynthesis || typeof window.speechSynthesis.speak !== 'function') return;
+    try {
+      var origSpeak = window.speechSynthesis.speak;
+      window.speechSynthesis.speak = function () {
+        if (window.__tokenGuardMuted) return;
+        return origSpeak.apply(this, arguments);
+      };
+    } catch (e) {}
   })();
 
   var currentES = null;
@@ -65,8 +88,9 @@
 
   function onKeyDownBack(e) {
     if (!backGuardActive) return;
-    if (e.key === 'BrowserBack' || e.key === 'Backspace' ||
-        (e.altKey && e.key === 'ArrowLeft') || e.key === 'Escape') {
+    if (e.key === 'BrowserBack' || e.key === 'GoBack' || e.key === 'Backspace' ||
+        (e.altKey && e.key === 'ArrowLeft') || (e.metaKey && e.key === 'ArrowLeft') ||
+        e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
       if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
@@ -93,6 +117,7 @@
   }
 
   function unmuteAll() {
+    if (revokedShown || bannedShown) return;
     window.__tokenGuardMuted = false;
 
     try {
@@ -184,6 +209,62 @@
       document.documentElement.style.overflow = 'hidden';
       document.body.style.overflow = 'hidden';
     } catch (e) {}
+
+    installMuteEnforcement();
+  }
+
+  function enforceMuteOnElement(el) {
+    if (!window.__tokenGuardMuted || !el) return;
+    try {
+      el.muted = true;
+      el.volume = 0;
+      if (el.paused === false) el.pause();
+    } catch (e) {}
+  }
+
+  function enforceMuteOnTree(root) {
+    if (!window.__tokenGuardMuted || !root) return;
+    try {
+      root.querySelectorAll('audio, video').forEach(enforceMuteOnElement);
+    } catch (e) {}
+  }
+
+  function installMuteEnforcement() {
+    if (muteObserverInstalled) return;
+    muteObserverInstalled = true;
+
+    ['play', 'playing', 'volumechange'].forEach(function (name) {
+      document.addEventListener(name, function (e) {
+        if (window.__tokenGuardMuted && e.target && e.target.tagName &&
+            /^(AUDIO|VIDEO)$/i.test(e.target.tagName)) {
+          enforceMuteOnElement(e.target);
+        }
+      }, true);
+    });
+
+    if (typeof MutationObserver !== 'undefined') {
+      muteObserver = new MutationObserver(function (mutations) {
+        if (!window.__tokenGuardMuted) return;
+        for (var i = 0; i < mutations.length; i++) {
+          var added = mutations[i].addedNodes;
+          for (var j = 0; j < added.length; j++) {
+            var node = added[j];
+            if (node.nodeType !== 1) continue;
+            if (/^(AUDIO|VIDEO)$/i.test(node.tagName)) {
+              enforceMuteOnElement(node);
+            } else {
+              enforceMuteOnTree(node);
+            }
+          }
+        }
+      });
+      try {
+        muteObserver.observe(document.documentElement || document, {
+          childList: true,
+          subtree: true
+        });
+      } catch (e) {}
+    }
   }
 
   function ensureNetworkOverlay() {
@@ -237,6 +318,7 @@
   }
 
   function disableBackInterception() {
+    if (revokedShown || bannedShown) return;
     backGuardActive = false;
     if (backListenersInstalled) {
       window.removeEventListener('popstate', onPopStateBack);
@@ -285,11 +367,31 @@
     }, 3000);
   }
 
-  function recoverFromNetworkFailure() {
-    if (!networkFailureShown) return;
+  function stopNetworkRecovery() {
     if (networkRecoveryTimer) {
       clearInterval(networkRecoveryTimer);
       networkRecoveryTimer = null;
+    }
+  }
+
+  function lockDown() {
+    stop();
+    stopNetworkRecovery();
+    if (networkFailureShown) {
+      networkFailureShown = false;
+      if (networkOverlay) networkOverlay.style.display = 'none';
+    }
+    muteAll();
+    installBackInterception();
+  }
+
+  function recoverFromNetworkFailure() {
+    if (!networkFailureShown) return;
+    stopNetworkRecovery();
+    if (revokedShown || bannedShown) {
+      networkFailureShown = false;
+      if (networkOverlay) networkOverlay.style.display = 'none';
+      return;
     }
     networkFailureShown = false;
     if (networkOverlay) networkOverlay.style.display = 'none';
@@ -387,9 +489,7 @@
   function showRevoked(reason) {
     if (revokedShown) return;
     revokedShown = true;
-    stop();
-    muteAll();
-    installBackInterception();
+    lockDown();
     var el = ensureRevokedOverlay();
     document.getElementById('__token_guard_overlay_reason').textContent = reason || '原因未给出';
     el.style.display = 'flex';
@@ -398,9 +498,8 @@
   function showBanned(reason, banUntil) {
     if (bannedShown) return;
     bannedShown = true;
-    stop();
-    muteAll();
-    installBackInterception();
+    // 封禁仅用于临时限制访问，不清除 localStorage 中的 token，解封后仍可继续使用。
+    lockDown();
     var el = ensureBannedOverlay();
     document.getElementById('__token_guard_ban_overlay_reason').textContent = reason || '原因未给出';
     var timeEl = document.getElementById('__token_guard_ban_overlay_time');
