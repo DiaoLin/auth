@@ -1,13 +1,14 @@
 (() => {
   'use strict';
 
-  const PLAY_LABEL = '前往游玩';
-  const PLAY_ICON = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style="display:block"><polygon points="6,4 20,12 6,20"/></svg>';
-  const SPINNER = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="display:block;animation:phiSpin 1s linear infinite"><circle cx="12" cy="12" r="9" opacity=".25"/><path d="M12 3a9 9 0 0 1 9 9"/></svg>';
-
   // --- embed mode tweaks ---
   const params = new URLSearchParams(location.search);
   const embed = params.get('embed') === '1' || params.get('embed') === 'true';
+  const PLAY_LABEL = embed ? '导入' : '前往游玩';
+  const PLAY_ICON = embed
+    ? '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 19h14"/></svg>'
+    : '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style="display:block"><polygon points="6,4 20,12 6,20"/></svg>';
+  const SPINNER = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="display:block;animation:phiSpin 1s linear infinite"><circle cx="12" cy="12" r="9" opacity=".25"/><path d="M12 3a9 9 0 0 1 9 9"/></svg>';
   if (embed) {
     document.documentElement.classList.add('phi-embed');
     const style = document.createElement('style');
@@ -236,7 +237,7 @@
   playBtn.type = 'button';
   playBtn.className = 'phi-play-overlay-btn';
   playBtn.innerHTML = '<span class="phi-play-icon">' + PLAY_ICON + '</span><span>' + PLAY_LABEL + '</span>';
-  playBtn.title = '导出谱面并在 sim-phi 中直接游玩';
+  playBtn.title = embed ? '导出谱面并导入到当前 sim-phi' : '导出谱面并跳转到 sim-phi 游玩';
   document.body.appendChild(playBtn);
 
   const dlBtn = document.createElement('button');
@@ -281,15 +282,18 @@
   function isActuallyVisible(btn, r) {
     if (!btn) return false;
     if (r.width <= 0 || r.height <= 0) return false;
-    if (r.bottom < 0 || r.right < 0 || r.top > window.innerHeight || r.left > window.innerWidth) return false;
-    // Check center point is owned by btn or our overlays (not covered by a modal)
+    if (r.bottom < -8 || r.right < -8 || r.top > window.innerHeight + 8 || r.left > window.innerWidth + 8) return false;
+    // If our overlays are already shown over this area, treat as visible.
     const cx = r.left + r.width / 2;
     const cy = r.top + r.height / 2;
     const topEl = document.elementFromPoint(cx, cy);
-    if (!topEl) return false;
+    if (!topEl) return true;
     if (topEl === btn || btn.contains(topEl) || topEl === playBtn || playBtn.contains(topEl) || topEl === dlBtn || dlBtn.contains(topEl)) return true;
-    // also allow if it's a child text node container within the button (rare with elementFromPoint)
-    return false;
+    // If covered by another element (e.g. modal), still show overlays only when the button is in viewport
+    // and looks interactive; better to show than to disappear.
+    const style = window.getComputedStyle(btn);
+    if (style.visibility === 'hidden' || style.display === 'none') return false;
+    return true;
   }
 
   function syncAll() {
