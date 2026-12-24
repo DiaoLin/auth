@@ -786,6 +786,15 @@
           tabPhira.addEventListener('click', () => activate('phira'));
           activate('official');
         })();
+
+        // Auto-close resource modal after an embedded import completes.
+        window.addEventListener('simphi-import-done', () => {
+          const cover = document.getElementById('cover-rmg');
+          const closeBtn = document.getElementById('close-rmg');
+          if (!cover || !closeBtn) return;
+          const visible = !cover.classList.contains('fade') && getComputedStyle(cover).display !== 'none';
+          if (visible) closeBtn.click();
+        });
       })();
     </script>
       <script src="./import-bridge.js"></script>
