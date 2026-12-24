@@ -42,7 +42,7 @@
     .panel{background:linear-gradient(180deg,rgba(18,25,37,.96),rgba(12,17,25,.96));border:1px solid var(--line);border-radius:16px;overflow:hidden;min-width:0}
     .panel-head{padding:12px 14px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:10px;background:rgba(255,255,255,.02)}
     .panel-head .meta{color:var(--muted);font-size:12px}
-    .list{max-height:calc(100vh - 220px);overflow:auto;min-height:320px}
+    .list{max-height:calc(100vh - 230px);overflow:auto;min-height:260px}
     .row{
       display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid rgba(38,49,66,.7);cursor:pointer;
     }
@@ -83,8 +83,19 @@
       .list{max-height:45vh;min-height:220px}
       .detail-empty{min-height:120px}
     }
-    html.phi-embed .app{padding:10px}
-    html.phi-embed .list{max-height:calc(100vh - 200px)}
+    html.phi-embed, html.phi-embed body{height:100%;min-height:0;overflow:hidden}
+    html.phi-embed body{overflow:hidden}
+    html.phi-embed .app{padding:10px;height:100%;display:flex;flex-direction:column;max-width:none}
+    html.phi-embed .topbar{margin-bottom:10px}
+    html.phi-embed .title-wrap p{display:none}
+    html.phi-embed .controls{margin-bottom:10px}
+    html.phi-embed .layout{flex:1;min-height:0;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)}
+    html.phi-embed .panel{display:flex;flex-direction:column;min-height:0}
+    html.phi-embed .list{max-height:none;flex:1;min-height:0}
+    html.phi-embed .detail, html.phi-embed .detail-empty{overflow:auto;flex:1;min-height:0}
+    @media (max-width: 900px){
+      html.phi-embed .layout{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) minmax(0,1fr)}
+    }
   </style>
 </head>
 <body>
@@ -405,11 +416,41 @@
 
       async function fetchChartBlob(item) {
         if (!item || !item.file) throw new Error('该谱面没有可用的文件链接');
-        const res = await fetch(item.file, { mode: 'cors' });
-        if (!res.ok) throw new Error('下载失败 (HTTP ' + res.status + ')');
-        const blob = await res.blob();
-        if (!blob || !blob.size) throw new Error('下载到的文件为空');
-        return blob;
+        const fileUrl = String(item.file);
+        const errors = [];
+
+        // Prefer same-origin proxy (avoids browser CORS issues on phira-cdn redirects).
+        try {
+          const proxyUrl = '/api/phira/file?url=' + encodeURIComponent(fileUrl);
+          const res = await fetch(proxyUrl, { credentials: 'same-origin' });
+          if (!res.ok) {
+            let detail = '';
+            try {
+              const j = await res.json();
+              detail = j && (j.error || j.message) ? String(j.error || j.message) : '';
+            } catch (_) {}
+            throw new Error('代理下载失败 (HTTP ' + res.status + (detail ? ', ' + detail : '') + ')');
+          }
+          const blob = await res.blob();
+          if (!blob || !blob.size) throw new Error('代理下载到的文件为空');
+          return blob;
+        } catch (e) {
+          errors.push(e && e.message ? e.message : String(e));
+          console.warn('[phira] proxy download failed, falling back to direct fetch', e);
+        }
+
+        // Fallback: direct fetch (works if CORS is available).
+        try {
+          const res = await fetch(fileUrl, { mode: 'cors' });
+          if (!res.ok) throw new Error('直连下载失败 (HTTP ' + res.status + ')');
+          const blob = await res.blob();
+          if (!blob || !blob.size) throw new Error('直连下载到的文件为空');
+          return blob;
+        } catch (e) {
+          errors.push(e && e.message ? e.message : String(e));
+        }
+
+        throw new Error(errors.filter(Boolean).join('；') || '下载失败');
       }
 
       function triggerDownload(blob, filename) {

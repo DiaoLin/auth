@@ -354,6 +354,46 @@ app.get('/proxy/sw.js', (req, res, next) => {
   next();
 });
 
+// Proxy Phira chart file downloads (browser CORS blocks phira-cdn redirect).
+app.get('/api/phira/file', async (req, res) => {
+  try {
+    const raw = String(req.query.url || '').trim();
+    if (!raw) return res.status(400).json({ ok: false, error: 'missing url' });
+    let u;
+    try { u = new URL(raw); } catch { return res.status(400).json({ ok: false, error: 'bad url' }); }
+    const allowedHosts = new Set([
+      'phira.5wyxi.com',
+      'phira-cdn.5wyxi.com',
+      'api.phira.cn',
+      'files.phira.cn',
+    ]);
+    if (!/^https?:$/.test(u.protocol) || !allowedHosts.has(u.hostname)) {
+      return res.status(400).json({ ok: false, error: 'host not allowed' });
+    }
+
+    const upstream = await fetch(u.toString(), {
+      method: 'GET',
+      redirect: 'follow',
+      headers: { 'User-Agent': 'sim-phi-phira-proxy' },
+    });
+    if (!upstream.ok) {
+      return res.status(502).json({ ok: false, error: 'upstream ' + upstream.status });
+    }
+    res.setHeader('Content-Type', upstream.headers.get('content-type') || 'application/octet-stream');
+    const len = upstream.headers.get('content-length');
+    if (len) res.setHeader('Content-Length', len);
+    const disp = upstream.headers.get('content-disposition');
+    if (disp) res.setHeader('Content-Disposition', disp);
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    res.end(buf);
+  } catch (e) {
+    console.error('[phira-proxy]', e);
+    if (!res.headersSent) res.status(502).json({ ok: false, error: 'proxy failed' });
+  }
+});
+
 app.use(
   express.static(path.join(__dirname, 'public'), {
     index: 'index.html',
