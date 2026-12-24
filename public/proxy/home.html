@@ -48,15 +48,19 @@
   .kuaishou:hover { background: #ff4906; border-color: #ff4906; }
   .deepseek:hover { background: #4d6bfe; border-color: #4d6bfe; }
   .chat:hover { background: #0f9d8a; border-color: #0f9d8a; }
-  .pvz-row { margin-top: 18px; }
-  .pvz-btn {
-    display: flex; width: 100%; align-items: center; justify-content: center; gap: 8px;
-    padding: 13px 20px; border: 1px solid rgba(255,255,255,0.28); border-radius: 12px;
-    color: #fff; background: rgba(46,125,50,0.78); text-decoration: none;
-    font-size: 15px; font-weight: 700; transition: all 0.25s ease;
+  .game:hover { background: #7c3aed; border-color: #7c3aed; }
+  .game-list { display: flex; flex-direction: column; gap: 10px; margin: 0 0 20px; }
+  .game-item {
+    display: flex; align-items: center; gap: 10px; padding: 14px 16px;
+    border-radius: 14px; border: 1px solid rgba(30,41,59,.12);
+    background: rgba(255,255,255,.72); color: #1e293b; text-decoration: none;
+    font-size: 15px; font-weight: 700; transition: all .2s ease;
   }
-  .pvz-btn:hover { background: #388e3c; transform: translateY(-2px); box-shadow: 0 10px 20px rgba(0,0,0,0.25); }
-  .pvz-btn:active { transform: translateY(-1px); }
+  .game-item:hover { transform: translateY(-1px); box-shadow: 0 8px 18px rgba(30,41,59,.10); }
+  .game-item .game-icon { font-size: 20px; width: 28px; text-align: center; flex-shrink: 0; }
+  .game-item .game-meta { display:flex; flex-direction:column; align-items:flex-start; gap:2px; }
+  .game-item .game-name { font-size: 15px; font-weight: 700; color:#1e293b; }
+  .game-item .game-desc { font-size: 12px; font-weight: 500; color:#64748b; }
 
   .modal-mask {
     position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
@@ -110,9 +114,34 @@
       <a class="quick-btn baidu" href="https://www.baidu.com" data-nav="https://www.baidu.com"><span class="icon">🔍</span>百度</a>
       <a class="quick-btn kuaishou" href="https://www.kuaishou.com" data-nav="https://www.kuaishou.com"><span class="icon">🎬</span>快手</a>
       <a class="quick-btn deepseek" href="https://chat.deepseek.com" data-nav="https://chat.deepseek.com"><span class="icon">🤖</span>DeepSeek</a>
+      <button class="quick-btn game" id="gamesBtn" type="button"><span class="icon">🎮</span>游戏</button>
     </div>
-    <div class="pvz-row">
-      <a class="pvz-btn" href="../pvz/pvz.html" data-nav="../pvz/pvz.html">植物大战僵尸：年度版</a>
+  </div>
+
+  <div class="modal-mask" id="gamesModal" role="dialog" aria-modal="true" aria-labelledby="gamesModalTitle">
+    <div class="modal-card">
+      <div class="modal-icon">🎮</div>
+      <h2 id="gamesModalTitle">游戏</h2>
+      <p>选择一个游戏开始游玩。</p>
+      <div class="game-list">
+        <a class="game-item" href="../phi/" data-nav="../phi/">
+          <span class="game-icon">🎵</span>
+          <span class="game-meta">
+            <span class="game-name">Phigros 模拟器</span>
+            <span class="game-desc">导入谱面并游玩 / 下载谱面</span>
+          </span>
+        </a>
+        <a class="game-item" href="../pvz/pvz.html" data-nav="../pvz/pvz.html">
+          <span class="game-icon">🌱</span>
+          <span class="game-meta">
+            <span class="game-name">植物大战僵尸：年度版</span>
+            <span class="game-desc">经典 PVZ 网页版</span>
+          </span>
+        </a>
+      </div>
+      <div class="modal-actions">
+        <button class="btn-stay" id="gamesModalClose" type="button">关闭</button>
+      </div>
     </div>
   </div>
 
@@ -127,11 +156,33 @@
     </div>
   </div>
 
+  <div class="modal-mask" id="gameMovedModal" role="dialog" aria-modal="true" aria-labelledby="gameMovedModalTitle">
+    <div class="modal-card">
+      <div class="modal-icon">🎮</div>
+      <h2 id="gameMovedModalTitle">功能调整：游戏入口已移动</h2>
+      <p>游戏相关功能已整合到首页的「游戏」按钮中，点击即可选择 Phigros 模拟器或植物大战僵尸：年度版。</p>
+      <div class="modal-actions">
+        <button class="btn-stay" id="gameMovedModalDismiss">知道了</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-mask" id="phiFeatureModal" role="dialog" aria-modal="true" aria-labelledby="phiFeatureModalTitle">
+    <div class="modal-card">
+      <div class="modal-icon">🎵</div>
+      <h2 id="phiFeatureModalTitle">新功能上线：Phigros 模拟器</h2>
+      <p>现在可以通过首页「游戏」按钮进入 Phigros 模拟器，支持导入/下载谱面并游玩。现已收录全部官谱，计划收录更多自制谱。</p>
+      <div class="modal-actions">
+        <button class="btn-stay" id="phiFeatureModalDismiss">知道了</button>
+      </div>
+    </div>
+  </div>
+
   <div class="modal-mask" id="pvzFeatureModal" role="dialog" aria-modal="true" aria-labelledby="pvzFeatureModalTitle">
     <div class="modal-card">
       <div class="modal-icon">🌱🧟</div>
       <h2 id="pvzFeatureModalTitle">新功能上线：植物大战僵尸：年度版</h2>
-      <p>现在可以通过首页第二行的快捷入口畅玩植物大战僵尸：年度版了。</p>
+      <p>现在可以通过首页「游戏」按钮进入植物大战僵尸：年度版（原第二行快捷入口已整合进游戏弹窗）。</p>
       <div class="modal-actions">
         <button class="btn-stay" id="pvzFeatureModalDismiss">知道了</button>
       </div>
@@ -157,11 +208,15 @@
   const modalMask = document.getElementById('modalMask');
   const featureModal = document.getElementById('featureModal');
   const pvzFeatureModal = document.getElementById('pvzFeatureModal');
-  const stayBtn = document.getElementById('stayBtn');
-  const leaveBtn = document.getElementById('leaveBtn');
+  const gameMovedModal = document.getElementById('gameMovedModal');
+  const phiFeatureModal = document.getElementById('phiFeatureModal');
+  const gamesModal = document.getElementById('gamesModal');
+  const gamesBtn = document.getElementById('gamesBtn');
   const STORAGE_KEY = 'nav_last_url';
   const FEATURE_NOTICE_KEY = 'nav_chat_feature_notice_seen';
   const PVZ_FEATURE_NOTICE_KEY = 'nav_pvz_feature_notice_seen';
+  const GAME_MOVED_NOTICE_KEY = 'nav_game_moved_notice_seen';
+  const PHI_FEATURE_NOTICE_KEY = 'nav_phi_feature_notice_seen';
 
   const saved = sessionStorage.getItem(STORAGE_KEY);
   if (saved) input.value = saved;
@@ -181,6 +236,34 @@
       if (url) navTo(url);
     });
   });
+
+  const showNotice = (key, modal) => {
+    if (localStorage.getItem(key)) return false;
+    modal.classList.add('show');
+    localStorage.setItem(key, '1');
+    return true;
+  };
+  const noticeQueue = [
+    [FEATURE_NOTICE_KEY, featureModal],
+    [GAME_MOVED_NOTICE_KEY, gameMovedModal],
+    [PHI_FEATURE_NOTICE_KEY, phiFeatureModal],
+    [PVZ_FEATURE_NOTICE_KEY, pvzFeatureModal],
+  ];
+  const showNextNotice = () => {
+    for (const [key, modal] of noticeQueue) {
+      if (!localStorage.getItem(key)) { showNotice(key, modal); return; }
+    }
+  };
+  showNextNotice();
+  document.getElementById('featureModalDismiss').addEventListener('click', () => { featureModal.classList.remove('show'); showNextNotice(); });
+  document.getElementById('gameMovedModalDismiss').addEventListener('click', () => { gameMovedModal.classList.remove('show'); showNextNotice(); });
+  document.getElementById('phiFeatureModalDismiss').addEventListener('click', () => { phiFeatureModal.classList.remove('show'); showNextNotice(); });
+  document.getElementById('pvzFeatureModalDismiss').addEventListener('click', () => { pvzFeatureModal.classList.remove('show'); showNextNotice(); });
+
+  const closeGamesModal = () => gamesModal.classList.remove('show');
+  gamesBtn.addEventListener('click', () => gamesModal.classList.add('show'));
+  document.getElementById('gamesModalClose').addEventListener('click', closeGamesModal);
+  gamesModal.addEventListener('click', (e) => { if (e.target === gamesModal) closeGamesModal(); });
 
   function go() {
     let url = input.value.trim();
