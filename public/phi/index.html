@@ -11,13 +11,6 @@
     <link rel="stylesheet" href="./utils/style.css?v=2" />
     <link rel="stylesheet" href="./style.css?v=2" />
     <script>
-      if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.register('/service-worker.js').then(() => {
-          console.log('Service Worker Registered');
-        });
-      }
-    </script>
-    <script>
       eval("try{eval(\"'use strict';{async(a=1)=>1}\")}catch(e){location.href=\"/412.html\"}");
     </script>
     <script src="./utils/main.js?v=2"></script>
@@ -28,6 +21,9 @@
     <noscript><strong style="color: #f00">This browser does not support JavaScript, the script cannot run.</strong></noscript>
 
     <div id="app" class="app">
+      <!-- Host for engine-generated modals (fireModal appends to .main) -->
+      <div class="main" id="dynamic-modals"></div>
+
       <!-- Game stage (fullscreen background layer) -->
       <div id="stage" class="game-stage">
         <i class="tl">&#xe034;</i>
@@ -44,7 +40,8 @@
         <div class="landing-card">
           <div class="landing-brand">
             <div class="landing-eyebrow">PHIGROS SIMULATOR</div>
-            <h1 class="landing-title title">sim-<span class="accent">phi</span></h1>
+            <h1 class="landing-title">sim-<span class="accent">phi</span></h1>
+            <h1 class="title" style="display:none" aria-hidden="true"></h1>
             <p class="landing-sub">导入谱面资源，然后开始游玩</p>
           </div>
 
