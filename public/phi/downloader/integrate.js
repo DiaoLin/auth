@@ -9,6 +9,7 @@
     ? '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 19h14"/></svg>'
     : '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style="display:block"><polygon points="6,4 20,12 6,20"/></svg>';
   const SPINNER = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="display:block;animation:phiSpin 1s linear infinite"><circle cx="12" cy="12" r="9" opacity=".25"/><path d="M12 3a9 9 0 0 1 9 9"/></svg>';
+  const DL_ICON = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:block"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 19h14"/></svg>';
   if (embed) {
     document.documentElement.classList.add('phi-embed');
     const style = document.createElement('style');
@@ -232,43 +233,103 @@
   wrapMsSave('msSaveOrOpenBlob');
   wrapMsSave('msSaveBlob');
 
-  // --- UI overlay buttons (no React DOM mutation) ---
-  const playBtn = document.createElement('button');
-  playBtn.type = 'button';
-  playBtn.className = 'phi-play-overlay-btn';
-  playBtn.innerHTML = '<span class="phi-play-icon">' + PLAY_ICON + '</span><span>' + PLAY_LABEL + '</span>';
-  playBtn.title = embed ? '导出谱面并导入到当前 sim-phi' : '导出谱面并跳转到 sim-phi 游玩';
-  document.body.appendChild(playBtn);
 
-  const dlBtn = document.createElement('button');
-  dlBtn.type = 'button';
-  dlBtn.className = 'phi-play-overlay-btn';
-  dlBtn.dataset.variant = 'secondary';
-  dlBtn.style.background = 'rgba(18,22,30,.92)';
-  dlBtn.style.color = '#e2e8f0';
-  dlBtn.style.border = '1px solid rgba(255,255,255,.18)';
-  dlBtn.style.boxShadow = 'none';
-  dlBtn.style.fontWeight = '600';
-  dlBtn.style.fontSize = '14px';
-  dlBtn.innerHTML = '<span class="phi-play-icon" style="color:#e2e8f0">' + DL_ICON + '</span><span>下载谱面</span>';
-  dlBtn.title = '下载谱面包（PEZ/ZIP）';
-  document.body.appendChild(dlBtn);
-
+  // --- UI buttons (inserted next to export button) ---
   let currentExportBtn = null;
+  let playBtn = null;
+  let dlBtn = null;
+
+  function makeBtn(kind) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.dataset.phiIntegrate = kind;
+    b.style.display = 'inline-flex';
+    b.style.alignItems = 'center';
+    b.style.justifyContent = 'center';
+    b.style.gap = '10px';
+    b.style.borderRadius = '10px';
+    b.style.padding = '0 16px';
+    b.style.height = '100%';
+    b.style.minHeight = '48px';
+    b.style.fontFamily = 'inherit';
+    b.style.cursor = 'pointer';
+    b.style.transition = 'filter .15s ease, opacity .15s ease, transform .05s ease';
+    b.style.whiteSpace = 'nowrap';
+    b.style.flex = kind === 'play' ? '1 1 0%' : '0 0 auto';
+    b.style.minWidth = kind === 'play' ? '140px' : '140px';
+    if (kind === 'play') {
+      b.style.border = '0';
+      b.style.background = '#22d3ee';
+      b.style.color = '#06141a';
+      b.style.fontWeight = '700';
+      b.style.fontSize = '15px';
+      b.style.letterSpacing = '.04em';
+      b.style.boxShadow = '0 0 0 1px rgba(34,211,238,.35), 0 10px 28px rgba(34,211,238,.2)';
+      b.innerHTML = '<span class="phi-play-icon" style="display:inline-flex;align-items:center;color:#06141a">' + PLAY_ICON + '</span><span>' + PLAY_LABEL + '</span>';
+      b.title = embed ? '导出谱面并导入到当前 sim-phi' : '导出谱面并跳转到 sim-phi 游玩';
+    } else {
+      b.style.border = '1px solid rgba(255,255,255,.18)';
+      b.style.background = 'rgba(18,22,30,.92)';
+      b.style.color = '#e2e8f0';
+      b.style.fontWeight = '600';
+      b.style.fontSize = '14px';
+      b.style.boxShadow = 'none';
+      b.innerHTML = '<span class="phi-play-icon" style="display:inline-flex;align-items:center;color:#e2e8f0">' + DL_ICON + '</span><span>下载谱面</span>';
+      b.title = '下载谱面包（PEZ/ZIP）';
+    }
+    b.addEventListener('mouseenter', () => { if (!b.disabled) b.style.filter = 'brightness(1.08)'; });
+    b.addEventListener('mouseleave', () => { b.style.filter = ''; });
+    b.addEventListener('mousedown', () => { if (!b.disabled) b.style.transform = 'translateY(1px)'; });
+    b.addEventListener('mouseup', () => { b.style.transform = ''; });
+    b.addEventListener('mouseleave', () => { b.style.transform = ''; b.style.filter=''; });
+    return b;
+  }
+
+  function ensureButtons() {
+    if (!playBtn) {
+      playBtn = makeBtn('play');
+      playBtn.addEventListener('click', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        const exportBtn = currentExportBtn || findExportButton();
+        if (!exportBtn || exportBtn.disabled || isExporting(exportBtn)) return;
+        armPlay();
+        syncAll();
+        exportBtn.click();
+      });
+    }
+    if (!dlBtn) {
+      dlBtn = makeBtn('dl');
+      dlBtn.addEventListener('click', (e) => {
+        e.preventDefault(); e.stopPropagation();
+        const exportBtn = currentExportBtn || findExportButton();
+        if (!exportBtn || exportBtn.disabled || isExporting(exportBtn)) return;
+        disarmPlay();
+        exportBtn.click();
+      });
+    }
+  }
 
   function isExportChartButton(btn) {
-    if (!btn || btn === playBtn || btn === dlBtn) return false;
+    if (!btn) return false;
+    if (btn.dataset && (btn.dataset.phiIntegrate === 'play' || btn.dataset.phiIntegrate === 'dl')) return false;
     const t = (btn.textContent || '').replace(/\s+/g, ' ').trim();
-    return (t.includes('下载谱面') && (t.includes('[') || t.includes('谱面'))) || (t.includes('为 Phira / RPE 格式') && t.includes('导出'));
+    if (!t) return false;
+    if (t.includes('下载谱面') && (t.includes('[') || t.includes('谱面'))) return true;
+    if (t.includes('为 Phira / RPE 格式') && t.includes('导出')) return true;
+    return false;
   }
 
   function findExportButton() {
     const buttons = Array.from(document.querySelectorAll('button'));
     const candidates = buttons.filter(isExportChartButton);
     if (!candidates.length) return null;
+    // Prefer one that is actually visible; fall back to one we already manage
     for (const b of candidates) {
       const r = b.getBoundingClientRect();
       if (r.width > 0 && r.height > 0) return b;
+    }
+    for (const b of candidates) {
+      if (b.dataset && b.dataset.phiExportSecondary === '1') return b;
     }
     return candidates[0];
   }
@@ -279,142 +340,109 @@
     return t.includes('导出中');
   }
 
-  function isActuallyVisible(btn, r) {
+  function isVisibleOnScreen(btn) {
     if (!btn) return false;
+    // If we already hid this button and our wrapper is present, keep treating as visible.
+    if (btn.dataset && btn.dataset.phiExportSecondary === '1') {
+      const wrap = btn.parentNode && btn.parentNode.querySelector ? btn.parentNode.querySelector('[data-phi-integrate="wrap"]') : null;
+      if (wrap) return true;
+    }
+    const r = btn.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0) return false;
     if (r.bottom < -8 || r.right < -8 || r.top > window.innerHeight + 8 || r.left > window.innerWidth + 8) return false;
-    // If our overlays are already shown over this area, treat as visible.
-    const cx = r.left + r.width / 2;
-    const cy = r.top + r.height / 2;
-    const topEl = document.elementFromPoint(cx, cy);
-    if (!topEl) return true;
-    if (topEl === btn || btn.contains(topEl) || topEl === playBtn || playBtn.contains(topEl) || topEl === dlBtn || dlBtn.contains(topEl)) return true;
-    // If covered by another element (e.g. modal), still show overlays only when the button is in viewport
-    // and looks interactive; better to show than to disappear.
     const style = window.getComputedStyle(btn);
     if (style.visibility === 'hidden' || style.display === 'none') return false;
     return true;
   }
 
   function syncAll() {
+    ensureButtons();
     const btn = findExportButton();
     currentExportBtn = btn;
     if (!btn) {
-      playBtn.style.display = 'none';
-      dlBtn.style.display = 'none';
+      if (playBtn && playBtn.parentNode) playBtn.remove();
+      if (dlBtn && dlBtn.parentNode) dlBtn.remove();
+      return;
+    }
+    if (!isVisibleOnScreen(btn)) {
+      if (playBtn && playBtn.parentNode) playBtn.remove();
+      if (dlBtn && dlBtn.parentNode) dlBtn.remove();
+      // restore original if we hid it before
+      btn.style.removeProperty('display');
       return;
     }
 
-    const r = btn.getBoundingClientRect();
-    // Only take over when the original button is actually visible on screen
-    if (!isActuallyVisible(btn, r)) {
-      playBtn.style.display = 'none';
-      dlBtn.style.display = 'none';
-      // restore original button in case it becomes visible later
-      btn.style.removeProperty('opacity');
-      btn.style.removeProperty('pointer-events');
-      return;
-    }
-
-    // Hide the original button's content visually but keep it in layout
+    // Hide original and insert our buttons next to it
+    btn.style.setProperty('display', 'none', 'important');
     btn.setAttribute('data-phi-export-secondary', '1');
-    btn.classList.remove('export-glow');
-    btn.style.setProperty('opacity', '0', 'important');
-    btn.style.setProperty('pointer-events', 'none', 'important');
 
-    const gap = 10;
-    const totalW = r.width;
-    const totalH = r.height;
-    const top = r.top;
-    const left = r.left;
+    const parent = btn.parentNode;
+    if (!parent) return;
 
-    // Split: play is primary (larger), download is secondary (smaller) on the right
-    let dlW = Math.max(140, Math.min(220, Math.floor(totalW * 0.36)));
-    let playW = totalW - dlW - gap;
-    if (playW < 160) {
-      // narrow: stack vertically above the original button area
-      dlW = totalW;
-      playW = totalW;
-      playBtn.style.display = 'inline-flex';
-      playBtn.style.left = left + 'px';
-      playBtn.style.top = (top - totalH - gap) + 'px';
-      playBtn.style.width = playW + 'px';
-      playBtn.style.height = totalH + 'px';
-
-      dlBtn.style.display = 'inline-flex';
-      dlBtn.style.left = left + 'px';
-      dlBtn.style.top = top + 'px';
-      dlBtn.style.width = dlW + 'px';
-      dlBtn.style.height = totalH + 'px';
-    } else {
-      playBtn.style.display = 'inline-flex';
-      playBtn.style.left = left + 'px';
-      playBtn.style.top = top + 'px';
-      playBtn.style.width = playW + 'px';
-      playBtn.style.height = totalH + 'px';
-
-      dlBtn.style.display = 'inline-flex';
-      dlBtn.style.left = (left + playW + gap) + 'px';
-      dlBtn.style.top = top + 'px';
-      dlBtn.style.width = dlW + 'px';
-      dlBtn.style.height = totalH + 'px';
+    // Create a wrapper if needed to lay out play + download side by side
+    let wrap = parent.querySelector('[data-phi-integrate="wrap"]');
+    if (!wrap) {
+      wrap = document.createElement('div');
+      wrap.dataset.phiIntegrate = 'wrap';
+      wrap.style.display = 'flex';
+      wrap.style.gap = '10px';
+      wrap.style.width = '100%';
+      wrap.style.alignItems = 'stretch';
+      parent.insertBefore(wrap, btn);
+    } else if (wrap.nextSibling !== btn && wrap.parentNode === parent) {
+      parent.insertBefore(wrap, btn);
     }
+    if (playBtn.parentNode !== wrap) wrap.appendChild(playBtn);
+    if (dlBtn.parentNode !== wrap) wrap.appendChild(dlBtn);
+
+    // Match height roughly to original
+    const h = Math.max(48, btn.getBoundingClientRect().height || 48);
+    playBtn.style.minHeight = h + 'px';
+    dlBtn.style.minHeight = h + 'px';
 
     const exporting = isExporting(btn);
     const disabled = !!btn.disabled;
     playBtn.disabled = disabled || exporting;
     dlBtn.disabled = disabled || exporting;
+    playBtn.style.opacity = (disabled || exporting) ? '0.65' : '';
+    playBtn.style.cursor = (disabled || exporting) ? 'not-allowed' : 'pointer';
+    dlBtn.style.opacity = (disabled || exporting) ? '0.65' : '';
+    dlBtn.style.cursor = (disabled || exporting) ? 'not-allowed' : 'pointer';
 
     if (exporting && playArmed) {
-      playBtn.innerHTML = '<span class="phi-play-icon">' + SPINNER + '</span><span>正在准备…</span>';
-      dlBtn.innerHTML = '<span class="phi-play-icon" style="color:#e2e8f0">' + DL_ICON + '</span><span>下载谱面</span>';
+      playBtn.innerHTML = '<span class="phi-play-icon" style="display:inline-flex;align-items:center;color:#06141a">' + SPINNER + '</span><span>正在准备…</span>';
+      dlBtn.innerHTML = '<span class="phi-play-icon" style="display:inline-flex;align-items:center;color:#e2e8f0">' + DL_ICON + '</span><span>下载谱面</span>';
     } else if (exporting && !playArmed) {
-      playBtn.innerHTML = '<span class="phi-play-icon">' + PLAY_ICON + '</span><span>' + PLAY_LABEL + '</span>';
-      dlBtn.innerHTML = '<span class="phi-play-icon" style="color:#e2e8f0">' + SPINNER + '</span><span>导出中…</span>';
+      playBtn.innerHTML = '<span class="phi-play-icon" style="display:inline-flex;align-items:center;color:#06141a">' + PLAY_ICON + '</span><span>' + PLAY_LABEL + '</span>';
+      dlBtn.innerHTML = '<span class="phi-play-icon" style="display:inline-flex;align-items:center;color:#e2e8f0">' + SPINNER + '</span><span>导出中…</span>';
     } else {
-      playBtn.innerHTML = '<span class="phi-play-icon">' + PLAY_ICON + '</span><span>' + PLAY_LABEL + '</span>';
-      dlBtn.innerHTML = '<span class="phi-play-icon" style="color:#e2e8f0">' + DL_ICON + '</span><span>下载谱面</span>';
-    }
-
-    // disabled styling
-    for (const b of [playBtn, dlBtn]) {
-      b.style.opacity = b.disabled ? '0.55' : '';
-      b.style.cursor = b.disabled ? 'not-allowed' : 'pointer';
+      playBtn.innerHTML = '<span class="phi-play-icon" style="display:inline-flex;align-items:center;color:#06141a">' + PLAY_ICON + '</span><span>' + PLAY_LABEL + '</span>';
+      dlBtn.innerHTML = '<span class="phi-play-icon" style="display:inline-flex;align-items:center;color:#e2e8f0">' + DL_ICON + '</span><span>下载谱面</span>';
     }
   }
 
-  playBtn.addEventListener('click', (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const exportBtn = currentExportBtn || findExportButton();
-    if (!exportBtn || exportBtn.disabled || isExporting(exportBtn)) return;
-    armPlay();
-    syncAll();
-    exportBtn.click();
-  });
-
-  dlBtn.addEventListener('click', (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const exportBtn = currentExportBtn || findExportButton();
-    if (!exportBtn || exportBtn.disabled || isExporting(exportBtn)) return;
-    disarmPlay(); // ensure normal download
-    exportBtn.click();
-  });
-
   // Keep in sync
+  let _syncing = false;
+  function safeSyncAll() {
+    if (_syncing) return;
+    _syncing = true;
+    try { syncAll(); } catch (e) { console.error('[phi-integrate] sync error', e); }
+    _syncing = false;
+  }
+
   function start() {
-    syncAll();
-    const mo = new MutationObserver(() => { syncAll(); });
+    ensureButtons();
+    safeSyncAll();
+    const mo = new MutationObserver(() => { safeSyncAll(); });
     mo.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
-    window.addEventListener('resize', syncAll);
-    window.addEventListener('scroll', syncAll, true);
-    setInterval(syncAll, 500); // cheap safety net
+    window.addEventListener('resize', safeSyncAll);
+    window.addEventListener('scroll', safeSyncAll, true);
+    setInterval(safeSyncAll, 800);
     console.log('[phi-integrate] downloader integration active');
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
   else start();
 
-  window.__phiDownloaderIntegrate = { armPlay, disarmPlay, version: 2 };
+  window.__phiDownloaderIntegrate = { armPlay, disarmPlay, version: 3 };
 })();
