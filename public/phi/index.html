@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" name="viewport" content="width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+    <title>sim-phi</title>
+    <link rel="shortcut icon" href="./icon.svg" />
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Saira:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="./utils/style.css?v=2" />
+    <link rel="stylesheet" href="./style.css?v=2" />
+    <script>
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('/service-worker.js').then(() => {
+          console.log('Service Worker Registered');
+        });
+      }
+    </script>
+    <script>
+      eval("try{eval(\"'use strict';{async(a=1)=>1}\")}catch(e){location.href=\"/412.html\"}");
+    </script>
+    <script src="./utils/main.js?v=2"></script>
+    <script type="module" src="./script-1.5.9.2.js?v=2"></script>
+  </head>
+
+  <body>
+    <noscript><strong style="color: #f00">This browser does not support JavaScript, the script cannot run.</strong></noscript>
+
+    <div id="app" class="app">
+      <!-- Game stage (fullscreen background layer) -->
+      <div id="stage" class="game-stage">
+        <i class="tl">&#xe034;</i>
+        <i class="tr">&#xe042;</i>
+        <i class="bl">&#xe8b8;</i>
+        <i class="br">&#xe5d0;</i>
+        <div id="mask">
+          <div>GitHub: lchz&#104;3473/sim-phi</div>
+        </div>
+      </div>
+
+      <!-- Landing overlay -->
+      <div id="landing" class="landing">
+        <div class="landing-card">
+          <div class="landing-brand">
+            <div class="landing-eyebrow">PHIGROS SIMULATOR</div>
+            <h1 class="landing-title">sim-<span class="accent">phi</span></h1>
+            <p class="landing-sub">导入谱面资源，然后开始游玩</p>
+          </div>
+
+          <div id="import-progress" class="import-progress" style="display:none" aria-live="polite">
+            <div class="import-progress-meta">
+              <span id="import-progress-text">正在准备导入...</span>
+              <span class="import-progress-hint">请保持页面打开</span>
+            </div>
+            <div class="import-progress-track">
+              <div id="import-progress-fill" class="import-progress-fill" style="width:0%"></div>
+            </div>
+          </div>
+
+          <div class="landing-status">
+            <span class="status-dot" id="landing-status-dot"></span>
+            <strong id="msg-out">Initializing...</strong>
+          </div>
+
+          <div class="landing-actions">
+            <button id="landing-start" class="btn btn-primary" type="button" disabled>
+              <span class="btn-main">开始</span><span class="btn-sub">Start</span>
+            </button>
+            <button id="landing-settings" class="btn btn-secondary" type="button">
+              <span class="btn-main">设置</span><span class="btn-sub">Settings</span>
+            </button>
+            <button id="landing-rmg" class="btn btn-ghost" type="button">
+              <span class="btn-main">资源管理</span><span class="btn-sub">Downloader</span>
+            </button>
+          </div>
+
+          <p class="landing-note" id="landing-note">未检测到已加载谱面。你可以打开资源管理下载/导入，或在设置中手动上传。</p>
+        </div>
+        <div class="landing-footer">
+          <span>© 2020-2024 lchzh3473</span>
+          <span class="dot">·</span>
+          <button id="landing-about" class="link-btn" type="button">About / 条款</button>
+        </div>
+      </div>
+
+      <!-- In-game floating controls -->
+      <div id="hud" class="hud">
+        <button id="hud-settings" class="hud-btn" type="button" title="Settings">⚙</button>
+        <button id="hud-back" class="hud-btn" type="button" title="Back to menu">⌂</button>
+      </div>
+
+      <!-- Existing covers (restyled as settings modals) -->
+      <div id="cover-dark" class="cover-dark fade"></div>
+
+      <div id="cover-view" class="cover-view fade" qwq>
+        <div class="modal-shell">
+          <div class="modal-header">
+            <div>
+              <div class="modal-eyebrow">SIM-PHI</div>
+              <div class="modal-title">设置 / Settings</div>
+            </div>
+            <button id="close-settings" class="icon-btn" type="button" aria-label="Close">✕</button>
+          </div>
+          <div id="view-nav" class="view-nav settings-tabs">
+            <a id="nav-cfg" class="settings-tab">设置</a>
+            <a id="nav-msg" class="settings-tab">日志</a>
+          </div>
+          <div class="view-content settings-body">
+            <div id="view-cfg" class="settings-pane">
+              <div class="settings-layout">
+                <div id="select" class="disabled">
+                <div class="settings-section">
+                  <div class="section-head">
+                    <h3>资源 / 谱面</h3>
+                    <p>上传文件、选择谱面/音乐/图片，或打开资源管理器。</p>
+                  </div>
+                  <div class="section-grid">
+                    <div class="field-row">
+                      <div id="uploader" class="disabled uploader">
+                        <input type="button" id="uploader-upload" value="上传文件" />
+                        <div id="uploader-select">
+                          <label id="uploader-file">上传文件</label>
+                          <label id="uploader-dir">上传文件夹</label>
+                        </div>
+                      </div>
+                      <input type="button" id="btn-rmg" value="资源管理" class="btn-inline" />
+                      <input type="button" value="重置页面" onclick="location.reload(true)" class="btn-inline btn-inline-muted" />
+                    </div>
+                    <div class="field-grid">
+                      <label class="field"><span>谱面 Chart</span><select id="select-chart" style="width: 100%"></select></label>
+                      <label class="field"><span>音乐 Music</span><select id="select-bgm" style="width: 100%"></select></label>
+                      <label class="field"><span>图片 Image</span><select id="select-bg" style="width: 100%"></select></label>
+                    </div>
+                    <div class="field-grid">
+                      <label class="field"><span>曲名 Title</span><input id="input-name" class="input" placeholder="&lt; Untitled &gt;" /></label>
+                      <label class="field"><span>曲师 Artist</span><input id="input-artist" class="input" placeholder="&lt; nameless &gt;" /></label>
+                      <label class="field"><span>画师 Illustrator</span><input id="input-illustrator" class="input" placeholder="&lt; nameless &gt;" /></label>
+                      <label class="field"><span>谱师 Charter</span><input id="input-charter" class="input" placeholder="&lt; nameless &gt;" /></label>
+                    </div>
+                    <div class="field-grid field-grid-compact">
+                      <label class="field"><span>难度 Difficulty</span><select id="select-difficulty"></select></label>
+                      <label class="field"><span>等级 Level</span><select id="select-level"></select></label>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="settings-section">
+                  <div class="section-head">
+                    <h3>显示</h3>
+                    <p>画面比例、缩放、亮度与视觉效果。</p>
+                  </div>
+                  <div class="field-grid">
+                    <label class="field"><span>宽高比 Aspect Ratio</span>
+                      <select id="select-aspect-ratio">
+                        <option value="1.25">5:4</option>
+                        <option value="1.333333">4:3</option>
+                        <option value="1.4316546762589928">10:7</option>
+                        <option value="1.461538">19:13</option>
+                        <option value="1.6">8:5</option>
+                        <option value="1.666667">5:3</option>
+                        <option value="1.692308">22:13</option>
+                        <option value="1.777778" selected>16:9</option>
+                      </select>
+                    </label>
+                    <label class="field"><span>按键缩放 Note Scale</span>
+                      <select id="select-note-scale">
+                        <option value="0.8">Smallest</option>
+                        <option value="0.9">Smaller</option>
+                        <option value="1" selected>Default</option>
+                        <option value="1.15">Larger</option>
+                        <option value="1.3">Largest</option>
+                      </select>
+                    </label>
+                    <label class="field"><span>背景压暗 Background Dim</span>
+                      <select id="select-background-dim">
+                        <option value="1">Darkest</option>
+                        <option value="0.8">Dark</option>
+                        <option value="0.6" selected>Default</option>
+                        <option value="0.4">Light</option>
+                        <option value="0.2">Lightest</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div class="toggle-grid">
+                    <label class="toggle"><input type="checkbox" id="imageBlur" checked /><span>背景模糊 Background Blur</span></label>
+                    <label class="toggle"><input type="checkbox" id="highLight" checked /><span>多押高亮 Multitap Highlight</span></label>
+                    <label class="toggle"><input type="checkbox" id="lineColor" checked /><span>FC/AP 指示线颜色</span></label>
+                    <label class="toggle"><input type="checkbox" id="showTransition" checked /><span>过场动画 Transition</span></label>
+                    <label class="toggle"><input type="checkbox" id="feedback" checked /><span>触摸反馈 Touch Feedback</span></label>
+                  </div>
+                </div>
+
+                <div class="settings-section">
+                  <div class="section-head">
+                    <h3>音频 / 游玩</h3>
+                    <p>音量、速度、偏移、镜像与自动播放。</p>
+                  </div>
+                  <div class="field-grid">
+                    <label class="field"><span>音效音量 SFX Volume</span>
+                      <select id="select-volume">
+                        <option value="0">0%</option>
+                        <option value="0.25">25%</option>
+                        <option value="0.5">50%</option>
+                        <option value="1" selected>100%</option>
+                        <option value="2.5">250%</option>
+                        <option value="5">500%</option>
+                      </select>
+                    </label>
+                    <label class="field disabled-when-playing"><span>音乐速度 Speed</span>
+                      <select id="select-speed">
+                        <option value="Slowest">Slowest</option>
+                        <option value="Slower">Slower</option>
+                        <option value="" selected>Normal</option>
+                        <option value="Faster">Faster</option>
+                        <option value="Fastest">Fastest</option>
+                      </select>
+                    </label>
+                    <label class="field"><span>镜像 Mirror</span>
+                      <select id="select-flip">
+                        <option value="0" selected>None</option>
+                        <option value="1">X-Axis</option>
+                        <option value="2">Y-Axis</option>
+                        <option value="3">X&amp;Y</option>
+                      </select>
+                    </label>
+                    <label class="field disabled-when-playing"><span>谱面延迟 Chart Offset (ms)</span>
+                      <input id="input-offset" type="number" step="5" class="input" placeholder="0" />
+                    </label>
+                  </div>
+                  <div class="toggle-grid">
+                    <label class="toggle disabled-when-playing"><input type="checkbox" id="autoplay" checked /><span>自动播放 Autoplay</span></label>
+                  </div>
+                  <div class="field-row play-row">
+                    <input type="button" id="btn-play" value="播放 / Play" class="btn-inline btn-inline-primary" />
+                    <input type="button" id="btn-pause" value="暂停 / Pause" class="btn-inline" />
+                    <input type="button" id="btn-docs" value="帮助 / Docs" class="btn-inline" />
+                    <input type="button" id="btn-more" value="设置面板" class="btn-inline" style="display:none" />
+                  </div>
+                  <p class="section-note">提示：游玩中双击舞台左上角暂停，右上角重开，右下角全屏。</p>
+                </div>
+                </div>
+
+                <div class="settings-section">
+                  <div class="section-head">
+                    <h3>高级</h3>
+                    <p>由模拟器运行时注入的高级选项。</p>
+                  </div>
+                  <div id="advanced-controls" class="advanced-controls">
+                    <!-- checkboxes are appended into #view-cfg by the engine; they will land here visually via CSS/JS hook -->
+                  </div>
+                </div>
+
+                <div class="settings-section">
+                  <div class="section-head">
+                    <h3>关于</h3>
+                    <p>版权与使用条款。</p>
+                  </div>
+                  <div class="about-box">
+                    <p><strong>sim-phi</strong>（Phi&#103;ros 模拟器）</p>
+                    <p>Original author / 原作者：<strong>© 2020-2024 lchzh3473</strong></p>
+                    <p>Source: <a href="https://github.com/lchzh3473/sim-phi" target="_blank" rel="noopener">github.com/lchzh3473/sim-phi</a></p>
+                    <p>Fork reference: <a href="https://github.com/mishiranuuuuu/sim-phi" target="_blank" rel="noopener">github.com/mishiranuuuuu/sim-phi</a></p>
+                    <p class="about-muted">This integration is for personal / educational use. Please respect the original authors and chart/resource copyrights. No warranty.</p>
+                    <button id="settings-show-terms" class="btn-inline" type="button">查看使用条款 / Terms</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div id="view-msg" class="settings-pane hide"></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="cover-rmg" class="cover-view fade" qwq>
+        <div class="modal-shell modal-shell-wide">
+          <div class="modal-header">
+            <div>
+              <div class="modal-eyebrow">SIM-PHI</div>
+              <div class="modal-title">资源管理 / Resources</div>
+            </div>
+            <button id="close-rmg" class="icon-btn" type="button" aria-label="Close">✕</button>
+          </div>
+          <div id="view-nav2" class="view-nav settings-tabs">
+            <a id="nav-rmg" class="settings-tab">资源</a>
+            <a id="nav-ext" class="settings-tab">扩展</a>
+          </div>
+          <div class="view-content settings-body">
+            <div id="view-rmg" class="settings-pane">
+              <div class="resource-embed-wrap">
+                <div class="resource-embed-head">
+                  <span>在线资源下载器</span>
+                  <a class="link-btn" href="./downloader/index.html" target="_blank" rel="noopener">新窗口打开</a>
+                </div>
+                <iframe id="downloader-frame" class="downloader-frame" src="./downloader/index.html?embed=1" title="Downloader" loading="lazy"></iframe>
+              </div>
+              <div class="resource-local">
+                <div class="section-head">
+                  <h3>本地资源 / 内置资源管理</h3>
+                  <p>模拟器内置的资源与扩展列表。</p>
+                </div>
+                <div id="rmg-builtin-host"></div>
+              </div>
+            </div>
+            <div id="view-ext" class="settings-pane hide"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Terms modal (first visit) -->
+    <div id="terms-modal" class="terms-modal" style="display:none" role="dialog" aria-modal="true" aria-labelledby="terms-title">
+      <div class="terms-card">
+        <div class="modal-eyebrow">SIM-PHI</div>
+        <h2 id="terms-title" class="terms-title">使用条款 / Terms of Use</h2>
+        <div class="terms-body">
+          <p>在使用本模拟器前，请阅读并同意以下条款：</p>
+          <ul>
+            <li>本项目仅供个人学习、研究与非商业用途。</li>
+            <li>请尊重原作者与相关资源/谱面的版权，不得将受版权保护的内容用于侵权用途。</li>
+            <li>你应自行确认所导入/下载内容的来源合法合规，并承担相应责任。</li>
+            <li>本项目按“现状”提供，不提供任何形式的担保；使用风险由你自行承担。</li>
+          </ul>
+          <p class="terms-en">By continuing, you agree to use this simulator for personal/non-commercial study, respect original authors and copyrights, and accept that the software is provided as-is without warranty.</p>
+        </div>
+        <div class="terms-actions">
+          <button id="terms-agree" class="btn btn-primary terms-agree" type="button">同意并继续 / Agree</button>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      (function () {
+        const TERMS_KEY = 'simphi_terms_agreed_v1';
+        const termsModal = document.getElementById('terms-modal');
+        const agreeBtn = document.getElementById('terms-agree');
+        const showTermsBtn = document.getElementById('settings-show-terms');
+        const landing = document.getElementById('landing');
+        const landingStart = document.getElementById('landing-start');
+        const landingSettings = document.getElementById('landing-settings');
+        const landingRmg = document.getElementById('landing-rmg');
+        const landingAbout = document.getElementById('landing-about');
+        const hudSettings = document.getElementById('hud-settings');
+        const hudBack = document.getElementById('hud-back');
+        const closeSettings = document.getElementById('close-settings');
+        const closeRmg = document.getElementById('close-rmg');
+        const coverDark = document.getElementById('cover-dark');
+        const coverView = document.getElementById('cover-view');
+        const coverRmg = document.getElementById('cover-rmg');
+        const btnPlay = document.getElementById('btn-play');
+        const btnMore = document.getElementById('btn-more');
+        const btnRmg = document.getElementById('btn-rmg');
+        const msgOut = document.getElementById('msg-out');
+        const landingNote = document.getElementById('landing-note');
+        const landingDot = document.getElementById('landing-status-dot');
+        const selectChart = document.getElementById('select-chart');
+
+        function showTerms(force) {
+          if (!termsModal) return;
+          if (force || !localStorage.getItem(TERMS_KEY)) {
+            termsModal.style.display = 'flex';
+          }
+        }
+        function hideTerms() {
+          if (!termsModal) return;
+          termsModal.style.display = 'none';
+        }
+        if (agreeBtn) agreeBtn.addEventListener('click', function () {
+          localStorage.setItem(TERMS_KEY, '1');
+          hideTerms();
+        });
+        if (showTermsBtn) showTermsBtn.addEventListener('click', function () { showTerms(true); });
+        if (landingAbout) landingAbout.addEventListener('click', function () { showTerms(true); });
+        showTerms(false);
+
+        function openSettings() { if (btnMore) btnMore.click(); }
+        function openRmg() { if (btnRmg) btnRmg.click(); }
+        function closeOverlays() {
+          if (coverDark) coverDark.classList.add('fade');
+          if (coverView) coverView.classList.add('fade');
+          if (coverRmg) coverRmg.classList.add('fade');
+        }
+
+        if (landingSettings) landingSettings.addEventListener('click', openSettings);
+        if (landingRmg) landingRmg.addEventListener('click', openRmg);
+        if (hudSettings) hudSettings.addEventListener('click', openSettings);
+        if (closeSettings) closeSettings.addEventListener('click', closeOverlays);
+        if (closeRmg) closeRmg.addEventListener('click', closeOverlays);
+        if (hudBack) hudBack.addEventListener('click', function () {
+          // Pause if possible then show landing
+          const btnPause = document.getElementById('btn-pause');
+          if (btnPause) btnPause.click();
+          if (landing) landing.classList.remove('hidden');
+        });
+
+        if (landingStart) landingStart.addEventListener('click', function () {
+          if (btnPlay) btnPlay.click();
+          if (landing) landing.classList.add('hidden');
+        });
+        // When play triggered from settings, also hide landing
+        if (btnPlay) btnPlay.addEventListener('click', function () {
+          if (landing && isReady()) landing.classList.add('hidden');
+        });
+
+        function isReady() {
+          // Ready if a chart is selected/loaded or import done
+          if (window.__simphiImportDone) return true;
+          if (selectChart && selectChart.options && selectChart.options.length > 0 && selectChart.value) return true;
+          const t = (msgOut && msgOut.textContent || '').toLowerCase();
+          if (!t) return false;
+          if (t.includes('initialized') || t.includes('initializing')) return false;
+          // when chart loaded, msg-out often shows song info or score info; any non-init state after load is ok
+          // heuristic: if select-chart has options, it's ready
+          return false;
+        }
+
+        function refreshReady() {
+          const ready = isReady();
+          if (landingStart) {
+            landingStart.disabled = !ready;
+            landingStart.classList.toggle('is-ready', ready);
+          }
+          if (landingDot) landingDot.classList.toggle('ready', ready);
+          if (landingNote) landingNote.textContent = ready
+            ? '谱面已就绪，可以开始。'
+            : '未检测到已加载谱面。你可以打开资源管理下载/导入，或在设置中手动上传。';
+        }
+
+        window.addEventListener('simphi-import-done', function () { refreshReady(); });
+        window.addEventListener('simphi-import-error', function () { refreshReady(); });
+        if (msgOut) {
+          const mo = new MutationObserver(refreshReady);
+          mo.observe(msgOut, { childList: true, characterData: true, subtree: true });
+        }
+        if (selectChart) {
+          selectChart.addEventListener('change', refreshReady);
+          const mo2 = new MutationObserver(refreshReady);
+          mo2.observe(selectChart, { childList: true, subtree: true });
+        }
+        setInterval(refreshReady, 1000);
+        refreshReady();
+
+        // Expose a small hook for import progress visibility
+        window.addEventListener('simphi-import-start', function(){
+          const p = document.getElementById('import-progress');
+          if (p) p.style.display = '';
+        });
+
+        // Move engine-injected advanced controls (checkboxes appended to #view-cfg) into the Advanced section
+        const viewCfg = document.getElementById('view-cfg');
+        const advHost = document.getElementById('advanced-controls');
+        function relocateAdvanced() {
+          if (!viewCfg || !advHost) return;
+          const layout = viewCfg.querySelector('.settings-layout');
+          Array.from(viewCfg.children).forEach((el) => {
+            if (layout && (el === layout || layout.contains(el))) return;
+            if (el.classList && el.classList.contains('settings-layout')) return;
+            // engine-created checkbox containers are usually DIVs
+            advHost.appendChild(el);
+          });
+        }
+        if (viewCfg && advHost) {
+          const mo3 = new MutationObserver(() => relocateAdvanced());
+          mo3.observe(viewCfg, { childList: true });
+          setTimeout(relocateAdvanced, 0);
+          setTimeout(relocateAdvanced, 500);
+          setTimeout(relocateAdvanced, 2000);
+        }
+
+        // Also move engine-populated children of #view-rmg that are not our embed/local wrappers into local host
+        const viewRmg = document.getElementById('view-rmg');
+        const rmgHost = document.getElementById('rmg-builtin-host');
+        function relocateRmg() {
+          if (!viewRmg || !rmgHost) return;
+          Array.from(viewRmg.children).forEach((el) => {
+            if (el.classList && (el.classList.contains('resource-embed-wrap') || el.classList.contains('resource-local'))) return;
+            rmgHost.appendChild(el);
+          });
+        }
+        if (viewRmg && rmgHost) {
+          const mo4 = new MutationObserver(() => relocateRmg());
+          mo4.observe(viewRmg, { childList: true });
+          setTimeout(relocateRmg, 0);
+          setTimeout(relocateRmg, 500);
+          setTimeout(relocateRmg, 2000);
+        }
+      })();
+    </script>
+      <script src="./import-bridge.js"></script>
+  </body>
+</html>
