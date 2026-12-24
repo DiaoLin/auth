@@ -63,6 +63,12 @@
             <strong id="msg-out">Initializing...</strong>
           </div>
 
+          <label class="landing-autoplay" title="关闭后需要手动击打音符">
+            <input type="checkbox" id="landing-autoplay" checked />
+            <span>自动播放 Autoplay</span>
+            <small>取消勾选以手动打歌</small>
+          </label>
+
           <div class="landing-actions">
             <button id="landing-start" class="btn btn-primary" type="button" disabled>
               <span class="btn-main">开始</span><span class="btn-sub">Start</span>
@@ -84,10 +90,11 @@
         </div>
       </div>
 
-      <!-- In-game floating controls -->
-      <div id="hud" class="hud">
-        <button id="hud-settings" class="hud-btn" type="button" title="Settings">⚙</button>
-        <button id="hud-back" class="hud-btn" type="button" title="Back to menu">⌂</button>
+      <!-- Pause controls (only shown after top-left pause) -->
+      <div id="hud" class="hud" aria-hidden="true">
+        <span class="hud-label">已暂停 / Paused</span>
+        <button id="hud-settings" class="hud-btn" type="button" title="设置 / Settings">⚙ 设置</button>
+        <button id="hud-back" class="hud-btn" type="button" title="主页 / Home">⌂ 主页</button>
       </div>
 
       <!-- Existing covers (restyled as settings modals) -->
@@ -229,7 +236,7 @@
                     </label>
                   </div>
                   <div class="toggle-grid">
-                    <label class="toggle disabled-when-playing"><input type="checkbox" id="autoplay" checked /><span>自动播放 Autoplay</span></label>
+                    <label class="toggle disabled-when-playing"><input type="checkbox" id="autoplay" checked /><span>自动播放 Autoplay（关闭后手动打歌）</span></label>
                   </div>
                   <div class="field-row play-row">
                     <input type="button" id="btn-play" value="播放 / Play" class="btn-inline btn-inline-primary" />
@@ -354,6 +361,39 @@
         const landingNote = document.getElementById('landing-note');
         const landingDot = document.getElementById('landing-status-dot');
         const selectChart = document.getElementById('select-chart');
+        const hud = document.getElementById('hud');
+        const autoplay = document.getElementById('autoplay');
+        const landingAutoplay = document.getElementById('landing-autoplay');
+
+        function setHudVisible(visible) {
+          if (!hud) return;
+          hud.classList.toggle('visible', !!visible);
+          hud.setAttribute('aria-hidden', visible ? 'false' : 'true');
+        }
+        function syncAutoplay(from) {
+          if (autoplay && landingAutoplay && from !== landingAutoplay) landingAutoplay.checked = autoplay.checked;
+          if (autoplay && landingAutoplay && from !== autoplay) autoplay.checked = landingAutoplay.checked;
+        }
+        if (autoplay && landingAutoplay) {
+          autoplay.addEventListener('change', () => syncAutoplay(autoplay));
+          landingAutoplay.addEventListener('change', () => {
+            syncAutoplay(landingAutoplay);
+            autoplay.dispatchEvent(new Event('change'));
+          });
+          syncAutoplay(autoplay);
+        }
+        window.addEventListener('simphi-play', function () {
+          setHudVisible(false);
+          if (landing) landing.classList.add('hidden');
+        });
+        window.addEventListener('simphi-stop', function () {
+          setHudVisible(false);
+          if (landing) landing.classList.remove('hidden');
+          refreshReady();
+        });
+        window.addEventListener('simphi-pause', function () {
+          setHudVisible(true);
+        });
 
         function showTerms(force) {
           if (!termsModal) return;
@@ -387,13 +427,14 @@
         if (closeSettings) closeSettings.addEventListener('click', closeOverlays);
         if (closeRmg) closeRmg.addEventListener('click', closeOverlays);
         if (hudBack) hudBack.addEventListener('click', function () {
-          // Pause if possible then show landing
           const btnPause = document.getElementById('btn-pause');
           if (btnPause) btnPause.click();
+          setHudVisible(false);
           if (landing) landing.classList.remove('hidden');
         });
 
         if (landingStart) landingStart.addEventListener('click', function () {
+          setHudVisible(false);
           if (btnPlay) btnPlay.click();
           if (landing) landing.classList.add('hidden');
         });
