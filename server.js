@@ -348,6 +348,12 @@ app.use(cors({
 app.use(express.urlencoded({ extended: false, limit: '32kb' }));
 app.use(express.json({ limit: '32kb' }));
 
+// Service worker must not be cached stale, otherwise proxy fixes don't take effect.
+app.get('/proxy/sw.js', (req, res, next) => {
+  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  next();
+});
+
 app.use(
   express.static(path.join(__dirname, 'public'), {
     index: 'index.html',
