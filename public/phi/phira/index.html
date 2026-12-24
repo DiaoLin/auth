@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Phira 谱面下载器</title>
+  <style>
+    :root{
+      --bg:#090b10; --bg2:#121821; --bg3:#18202c; --line:#263142; --line2:#34465e;
+      --text:#e2e8f0; --muted:#94a3b8; --muted2:#64748b; --accent:#22d3ee; --accent2:#67e8f9;
+      --danger:#fb7185; --ok:#34d399;
+    }
+    *{box-sizing:border-box}
+    html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;font-size:14px;line-height:1.4}
+    body{min-height:100vh}
+    a{color:var(--accent);text-decoration:none}
+    a:hover{text-decoration:underline}
+    .app{max-width:1200px;margin:0 auto;padding:16px}
+    .topbar{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+    .title-wrap h1{margin:0;font-size:22px;font-weight:700;color:#f1f5f9}
+    .title-wrap p{margin:4px 0 0;color:var(--muted);font-size:13px}
+    .badge{display:inline-block;margin-left:8px;padding:2px 8px;border-radius:999px;background:rgba(34,211,238,.12);color:var(--accent2);font-size:12px;font-weight:600;vertical-align:middle}
+    .controls{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;align-items:center}
+    .search{flex:1 1 260px;min-width:180px;display:flex;gap:8px}
+    .input,select{
+      width:100%;min-width:0;background:#0c1118;color:var(--text);border:1px solid var(--line2);border-radius:10px;
+      padding:10px 12px;min-height:42px;outline:none;font:inherit;
+    }
+    .input:focus,select:focus{border-color:rgba(34,211,238,.6);box-shadow:0 0 0 3px rgba(34,211,238,.1)}
+    select{width:auto;min-width:140px;cursor:pointer}
+    .btn{
+      appearance:none;-webkit-appearance:none;border:1px solid var(--line2);background:rgba(255,255,255,.04);color:var(--text);
+      border-radius:10px;padding:10px 16px;min-height:42px;font-size:14px;font-weight:600;cursor:pointer;font:inherit;white-space:nowrap;
+    }
+    .btn:hover{background:rgba(255,255,255,.08);border-color:#4a6280}
+    .btn:disabled{opacity:.55;cursor:not-allowed}
+    .btn-primary{background:linear-gradient(180deg,rgba(34,211,238,.22),rgba(34,211,238,.1));border-color:rgba(34,211,238,.45);color:#ecfeff}
+    .btn-primary:hover:not(:disabled){background:linear-gradient(180deg,rgba(34,211,238,.3),rgba(34,211,238,.14));border-color:rgba(103,232,249,.7)}
+    .btn-ghost{background:transparent;border-color:transparent;color:var(--muted);padding-left:8px;padding-right:8px}
+    .btn-ghost:hover{color:var(--text);background:rgba(255,255,255,.04);border-color:transparent}
+    .layout{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:14px;align-items:start}
+    .panel{background:linear-gradient(180deg,rgba(18,25,37,.96),rgba(12,17,25,.96));border:1px solid var(--line);border-radius:16px;overflow:hidden;min-width:0}
+    .panel-head{padding:12px 14px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:10px;background:rgba(255,255,255,.02)}
+    .panel-head .meta{color:var(--muted);font-size:12px}
+    .list{max-height:calc(100vh - 220px);overflow:auto;min-height:320px}
+    .row{
+      display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid rgba(38,49,66,.7);cursor:pointer;
+    }
+    .row:hover{background:rgba(255,255,255,.035)}
+    .row.active{background:rgba(34,211,238,.08);box-shadow:inset 3px 0 0 var(--accent)}
+    .row-main{min-width:0;flex:1}
+    .row-title{font-size:14px;color:#f1f5f9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .row-sub{margin-top:2px;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .row-level{flex-shrink:0;font-size:12px;color:#cbd5e1;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.07);padding:4px 8px;border-radius:999px;max-width:42%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .empty,.loading,.error{padding:28px 16px;text-align:center;color:var(--muted)}
+    .error{color:#fda4af}
+    .pager{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-top:1px solid var(--line);background:rgba(255,255,255,.02);flex-wrap:wrap}
+    .pager .info{color:var(--muted);font-size:12px}
+    .pager .actions{display:flex;gap:8px;align-items:center}
+    .page-num{min-width:90px;text-align:center;color:var(--muted);font-size:13px}
+    .detail{padding:16px}
+    .detail-empty{padding:40px 20px;text-align:center;color:var(--muted);min-height:320px;display:flex;align-items:center;justify-content:center}
+    .cover{
+      width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:12px;border:1px solid var(--line);background:#0c1118;display:block;margin-bottom:14px;
+    }
+    .cover.placeholder{display:flex;align-items:center;justify-content:center;color:var(--muted2);font-size:13px}
+    .d-title{margin:0;font-size:20px;line-height:1.3;color:#f8fafc;word-break:break-word}
+    .d-level{margin-top:8px;display:inline-block;padding:4px 10px;border-radius:999px;background:rgba(34,211,238,.12);color:var(--accent2);font-size:12px;font-weight:600}
+    .d-meta{margin-top:14px;display:grid;gap:8px}
+    .d-meta .k{color:var(--muted2);font-size:12px;margin-right:6px}
+    .d-meta .v{color:#dbe4ee;font-size:13px;word-break:break-word}
+    .d-desc{margin-top:14px;padding:12px;border-radius:10px;background:rgba(0,0,0,.2);border:1px solid rgba(255,255,255,.05);color:#cbd5e1;font-size:13px;line-height:1.7;white-space:pre-wrap;word-break:break-word;max-height:220px;overflow:auto}
+    .d-actions{margin-top:16px;display:flex;gap:10px;flex-wrap:wrap}
+    .d-actions .btn{flex:1 1 160px}
+    .status-line{margin-top:10px;min-height:1.2em;font-size:12px;color:var(--muted)}
+    .status-line.ok{color:#86efac}
+    .status-line.err{color:#fda4af}
+    .spinner{display:inline-block;width:14px;height:14px;border:2px solid rgba(255,255,255,.2);border-top-color:var(--accent);border-radius:50%;vertical-align:-2px;margin-right:6px;animation:spin .8s linear infinite}
+    @keyframes spin{to{transform:rotate(360deg)}}
+    .small-link{font-size:12px;color:var(--muted);word-break:break-all}
+    @media (max-width: 980px){
+      .layout{grid-template-columns:1fr}
+      .list{max-height:45vh;min-height:220px}
+      .detail-empty{min-height:120px}
+    }
+    html.phi-embed .app{padding:10px}
+    html.phi-embed .list{max-height:calc(100vh - 200px)}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="topbar">
+      <div class="title-wrap">
+        <h1>Phira 谱面 <span class="badge">社区</span></h1>
+        <p>浏览 Phira 社区谱面，选择后可直接导入模拟器（公开 API，无需登录）</p>
+      </div>
+    </div>
+
+    <div class="controls">
+      <div class="search">
+        <input id="search-input" class="input" type="text" placeholder="搜索谱面名称 / 曲师 / 谱师..." />
+        <button id="search-btn" class="btn btn-primary" type="button">搜索</button>
+      </div>
+      <select id="category-select" title="分类">
+        <option value="all">全部</option>
+        <option value="ranked">已上架</option>
+        <option value="unranked">未上架</option>
+        <option value="special">特殊</option>
+      </select>
+      <select id="order-select" title="排序">
+        <option value="updated">最近更新</option>
+        <option value="created">最新创建</option>
+        <option value="rating">评分</option>
+      </select>
+    </div>
+
+    <div class="layout">
+      <div class="panel">
+        <div class="panel-head">
+          <strong>谱面列表</strong>
+          <span class="meta" id="list-meta">加载中...</span>
+        </div>
+        <div id="list" class="list">
+          <div class="loading"><span class="spinner"></span>正在加载谱面...</div>
+        </div>
+        <div class="pager">
+          <div class="info" id="page-info">-</div>
+          <div class="actions">
+            <button id="prev-btn" class="btn" type="button">上一页</button>
+            <span class="page-num" id="page-num">1 / 1</span>
+            <button id="next-btn" class="btn" type="button">下一页</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <strong>谱面详情</strong>
+          <span class="meta" id="detail-meta">未选择</span>
+        </div>
+        <div id="detail" class="detail-empty">从左侧列表选择一个谱面</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+      const API_BASE = 'https://phira.5wyxi.com';
+      const params = new URLSearchParams(location.search);
+      const embed = params.get('embed') === '1' || params.get('embed') === 'true';
+      if (embed) document.documentElement.classList.add('phi-embed');
+
+      const listEl = document.getElementById('list');
+      const listMetaEl = document.getElementById('list-meta');
+      const pageInfoEl = document.getElementById('page-info');
+      const pageNumEl = document.getElementById('page-num');
+      const prevBtn = document.getElementById('prev-btn');
+      const nextBtn = document.getElementById('next-btn');
+      const searchInput = document.getElementById('search-input');
+      const searchBtn = document.getElementById('search-btn');
+      const categorySelect = document.getElementById('category-select');
+      const orderSelect = document.getElementById('order-select');
+      const detailEl = document.getElementById('detail');
+      const detailMetaEl = document.getElementById('detail-meta');
+
+      const state = {
+        page: 1,
+        pageSize: 30,
+        total: 0,
+        items: [],
+        selectedId: null,
+        selected: null,
+        loading: false,
+        search: '',
+        category: 'all',
+        order: 'updated',
+        reqSeq: 0,
+      };
+
+      function esc(s) {
+        return String(s == null ? '' : s)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function fmtDate(s) {
+        if (!s) return '-';
+        try {
+          const d = new Date(s);
+          if (Number.isNaN(d.getTime())) return s;
+          return d.toLocaleString('zh-CN', { hour12: false });
+        } catch (_) { return s; }
+      }
+
+      function totalPages() {
+        return Math.max(1, Math.ceil((state.total || 0) / state.pageSize));
+      }
+
+      function buildListUrl() {
+        const u = new URL(API_BASE + '/chart');
+        u.searchParams.set('pageNum', String(state.page));
+        u.searchParams.set('pageSize', String(state.pageSize));
+        if (state.search) u.searchParams.set('search', state.search);
+        // Category mapping (Phira-style): 全部 / 已上架 / 未上架 / 特殊
+        if (state.category === 'ranked') u.searchParams.set('ranked', 'true');
+        else if (state.category === 'unranked') u.searchParams.set('ranked', 'false');
+        else if (state.category === 'special') u.searchParams.set('division', 'special');
+        // Order
+        if (state.order === 'rating') {
+          u.searchParams.set('order', '-rating');
+        } else if (state.order === 'created') {
+          u.searchParams.set('order', '-created');
+        } else {
+          // "最近更新" - API default is updated-ish; be explicit if supported, fallback harmless
+          u.searchParams.set('order', '-updated');
+        }
+        return u.toString();
+      }
+
+      async function loadList() {
+        const seq = ++state.reqSeq;
+        state.loading = true;
+        listEl.innerHTML = '<div class="loading"><span class="spinner"></span>正在加载谱面...</div>';
+        listMetaEl.textContent = '加载中...';
+        prevBtn.disabled = true;
+        nextBtn.disabled = true;
+        try {
+          const res = await fetch(buildListUrl(), { headers: { 'Accept': 'application/json' } });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const data = await res.json();
+          if (seq !== state.reqSeq) return;
+          const items = Array.isArray(data.results) ? data.results : [];
+          state.items = items;
+          state.total = Number(data.count || 0);
+          renderList();
+        } catch (e) {
+          if (seq !== state.reqSeq) return;
+          console.error(e);
+          state.items = [];
+          state.total = 0;
+          listEl.innerHTML = '<div class="error">加载失败：' + esc(e && e.message || e) + '<br><span style="color:#94a3b8;font-size:12px">请检查网络，或稍后重试。</span></div>';
+          listMetaEl.textContent = '加载失败';
+          pageInfoEl.textContent = '-';
+          pageNumEl.textContent = '-';
+        } finally {
+          if (seq === state.reqSeq) {
+            state.loading = false;
+            syncPager();
+          }
+        }
+      }
+
+      function renderList() {
+        if (!state.items.length) {
+          listEl.innerHTML = '<div class="empty">没有找到谱面</div>';
+          listMetaEl.textContent = '0 条';
+          pageInfoEl.textContent = '0 条结果';
+          pageNumEl.textContent = state.page + ' / 1';
+          return;
+        }
+        listMetaEl.textContent = state.total + ' 条';
+        const frag = document.createDocumentFragment();
+        state.items.forEach(item => {
+          const row = document.createElement('div');
+          row.className = 'row' + (item.id === state.selectedId ? ' active' : '');
+          row.dataset.id = String(item.id);
+          const composer = item.composer ? String(item.composer) : '';
+          const charter = item.charter ? String(item.charter) : '';
+          const sub = [composer && ('♪ ' + composer), charter && ('谱师: ' + charter)].filter(Boolean).join(' · ');
+          row.innerHTML =
+            '<div class="row-main">' +
+              '<div class="row-title" title="' + esc(item.name || '') + '">' + esc(item.name || '(未命名)') + '</div>' +
+              '<div class="row-sub" title="' + esc(sub) + '">' + esc(sub || '无额外信息') + '</div>' +
+            '</div>' +
+            '<div class="row-level" title="' + esc(item.level || '') + '">' + esc(item.level || '-') + '</div>';
+          row.addEventListener('click', () => selectItem(item.id));
+          frag.appendChild(row);
+        });
+        listEl.innerHTML = '';
+        listEl.appendChild(frag);
+        pageInfoEl.textContent = '共 ' + state.total + ' 条';
+        pageNumEl.textContent = state.page + ' / ' + totalPages();
+      }
+
+      function syncPager() {
+        const tp = totalPages();
+        prevBtn.disabled = state.loading || state.page <= 1;
+        nextBtn.disabled = state.loading || state.page >= tp;
+        pageNumEl.textContent = state.page + ' / ' + tp;
+      }
+      async function selectItem(id) {
+        state.selectedId = id;
+        // update active row
+        listEl.querySelectorAll('.row').forEach(r => {
+          r.classList.toggle('active', r.dataset.id === String(id));
+        });
+        const local = state.items.find(x => x.id === id);
+        if (local) {
+          state.selected = local;
+          renderDetail(local);
+        }
+        // fetch fresh detail (also ensures we have latest file url)
+        detailMetaEl.textContent = '加载中...';
+        try {
+          const res = await fetch(API_BASE + '/chart/' + encodeURIComponent(id), { headers: { 'Accept': 'application/json' } });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const data = await res.json();
+          if (state.selectedId !== id) return;
+          state.selected = data;
+          renderDetail(data);
+        } catch (e) {
+          if (state.selectedId !== id) return;
+          // If we already rendered local, keep it but show warning
+          if (!state.selected) {
+            detailEl.className = 'detail';
+            detailEl.innerHTML = '<div class="error">加载详情失败：' + esc(e && e.message || e) + '</div>';
+          }
+          detailMetaEl.textContent = '详情加载失败（显示列表信息）';
+          console.error(e);
+        }
+      }
+
+      function renderDetail(item) {
+        detailMetaEl.textContent = 'ID: ' + item.id;
+        const cover = item.illustration || '';
+        const name = item.name || '(未命名)';
+        const level = item.level || '-';
+        const composer = item.composer || '-';
+        const charter = item.charter || '-';
+        const illustrator = item.illustrator || '-';
+        const desc = item.description || '';
+        const uploader = item.uploader != null ? String(item.uploader) : '-';
+        const updated = fmtDate(item.updated || item.chartUpdated || item.created);
+        const created = fmtDate(item.created);
+        const rating = (item.rating != null && !Number.isNaN(Number(item.rating))) ? (Number(item.rating).toFixed(3) + (item.ratingCount != null ? ' (' + item.ratingCount + ')' : '')) : '-';
+        const tags = Array.isArray(item.tags) ? item.tags : [];
+        const ranked = item.ranked ? '是' : '否';
+        const reviewed = item.reviewed ? '是' : '否';
+
+        detailEl.className = 'detail';
+        detailEl.innerHTML = ''
+          + (cover
+              ? '<img class="cover" id="detail-cover" src="' + esc(cover) + '" alt="cover" loading="lazy" referrerpolicy="no-referrer" />'
+              : '<div class="cover placeholder">无封面</div>')
+          + '<h2 class="d-title">' + esc(name) + '</h2>'
+          + '<div class="d-level">' + esc(level) + '</div>'
+          + '<div class="d-meta">'
+            + metaRow('曲师', composer)
+            + metaRow('谱师', charter)
+            + metaRow('画师', illustrator)
+            + metaRow('评分', rating)
+            + metaRow('已上架', ranked + '　|　已评审: ' + reviewed)
+            + metaRow('更新时间', updated)
+            + metaRow('创建时间', created)
+            + metaRow('上传者ID', uploader)
+            + (tags.length ? metaRow('标签', tags.join(', ')) : '')
+          + '</div>'
+          + (desc ? '<div class="d-desc">' + esc(desc) + '</div>' : '')
+          + '<div class="d-actions">'
+            + '<button id="import-btn" class="btn btn-primary" type="button">导入到模拟器</button>'
+            + '<button id="download-btn" class="btn" type="button">下载谱面文件</button>'
+          + '</div>'
+          + '<div class="status-line" id="action-status"></div>'
+          + '<div style="margin-top:10px"><span class="small-link">谱面ID: ' + esc(item.id) + (item.file ? ' · <a href="' + esc(item.file) + '" target="_blank" rel="noopener noreferrer">文件链接</a>' : '') + '</span></div>';
+
+        const importBtn = document.getElementById('import-btn');
+        const downloadBtn = document.getElementById('download-btn');
+        if (importBtn) importBtn.addEventListener('click', () => importChart(item));
+        if (downloadBtn) downloadBtn.addEventListener('click', () => downloadChart(item));
+
+        const coverImg = document.getElementById('detail-cover');
+        if (coverImg) {
+          coverImg.addEventListener('error', () => {
+            coverImg.replaceWith(Object.assign(document.createElement('div'), { className: 'cover placeholder', textContent: '封面加载失败' }));
+          }, { once: true });
+        }
+      }
+
+      function metaRow(k, v) {
+        return '<div><span class="k">' + esc(k) + '</span><span class="v">' + esc(v) + '</span></div>';
+      }
+
+      function setStatus(msg, type) {
+        const el = document.getElementById('action-status');
+        if (!el) return;
+        el.className = 'status-line' + (type ? ' ' + type : '');
+        el.textContent = msg || '';
+      }
+
+      function setBusy(busy) {
+        const importBtn = document.getElementById('import-btn');
+        const downloadBtn = document.getElementById('download-btn');
+        if (importBtn) { importBtn.disabled = busy; importBtn.textContent = busy ? '处理中...' : '导入到模拟器'; }
+        if (downloadBtn) downloadBtn.disabled = busy;
+      }
+
+      function sanitizeFilename(name) {
+        const n = String(name || 'chart').replace(/[\\/:*?"<>|]+/g, '_').trim();
+        return (n || 'chart').slice(0, 120);
+      }
+
+      async function fetchChartBlob(item) {
+        if (!item || !item.file) throw new Error('该谱面没有可用的文件链接');
+        const res = await fetch(item.file, { mode: 'cors' });
+        if (!res.ok) throw new Error('下载失败 (HTTP ' + res.status + ')');
+        const blob = await res.blob();
+        if (!blob || !blob.size) throw new Error('下载到的文件为空');
+        return blob;
+      }
+
+      function triggerDownload(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 30000);
+      }
+
+      async function downloadChart(item) {
+        try {
+          setBusy(true);
+          setStatus('正在下载谱面文件...', '');
+          const blob = await fetchChartBlob(item);
+          const filename = sanitizeFilename(item.name) + '.pez';
+          triggerDownload(blob, filename);
+          setStatus('下载已开始：' + filename, 'ok');
+        } catch (e) {
+          console.error(e);
+          setStatus('下载失败：' + (e && e.message || e), 'err');
+          alert('下载失败：' + (e && e.message || e));
+        } finally {
+          setBusy(false);
+        }
+      }
+      function openDB() {
+        return new Promise((resolve, reject) => {
+          const req = indexedDB.open('phi-import-bridge', 1);
+          req.onupgradeneeded = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains('blobs')) db.createObjectStore('blobs');
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error || new Error('无法打开本地存储'));
+        });
+      }
+
+      async function storeBlobRecord(key, record) {
+        const db = await openDB();
+        return new Promise((resolve, reject) => {
+          try {
+            const tx = db.transaction('blobs', 'readwrite');
+            tx.objectStore('blobs').put(record, key);
+            tx.oncomplete = () => { try { db.close(); } catch (_) {} resolve(); };
+            tx.onerror = () => { try { db.close(); } catch (_) {} reject(tx.error || new Error('存储失败')); };
+          } catch (e) {
+            try { db.close(); } catch (_) {}
+            reject(e);
+          }
+        });
+      }
+
+      async function handoffToSimulator(blob, filename) {
+        const name = filename || 'chart.pez';
+        const buffer = await blob.arrayBuffer();
+        const key = 'dl_' + Date.now() + '_' + Math.random().toString(36).slice(2, 10);
+
+        // Store in IndexedDB as fallback / standalone import path
+        await storeBlobRecord(key, { name, buffer: buffer.slice(0) });
+
+        const inIframe = (() => { try { return window.parent && window.parent !== window; } catch (_) { return false; } })();
+
+        if (inIframe) {
+          // Primary path in embed: postMessage to parent simulator shell
+          try {
+            window.parent.postMessage({ type: 'simphi-import', name, buffer }, '*');
+          } catch (e) {
+            // If structured clone fails for some reason, fallback: parent can read from indexedDB via importblob? No, parent is already open.
+            // As a fallback, try transferring without assuming same buffer ownership issues.
+            try {
+              window.parent.postMessage({ type: 'simphi-import', name, buffer: buffer.slice(0) }, '*');
+            } catch (_) {
+              console.error('postMessage to parent failed', e);
+            }
+          }
+          return { mode: 'embed', key };
+        }
+
+        // Standalone: navigate to simulator with import key
+        window.location.href = '../index.html?importblob=' + encodeURIComponent(key);
+        return { mode: 'navigate', key };
+      }
+
+      async function importChart(item) {
+        try {
+          setBusy(true);
+          setStatus('正在下载谱面文件...', '');
+          const blob = await fetchChartBlob(item);
+          const filename = sanitizeFilename(item.name) + '.pez';
+          setStatus('正在导入到模拟器...', '');
+          const result = await handoffToSimulator(blob, filename);
+          if (result.mode === 'embed') {
+            setStatus('已发送到模拟器：' + filename, 'ok');
+          } else {
+            setStatus('正在跳转到模拟器...', 'ok');
+          }
+        } catch (e) {
+          console.error(e);
+          setStatus('导入失败：' + (e && e.message || e), 'err');
+          alert('导入失败：' + (e && e.message || e));
+        } finally {
+          setBusy(false);
+        }
+      }
+
+      function goPage(next) {
+        const tp = totalPages();
+        const p = Math.min(tp, Math.max(1, next));
+        if (p === state.page) return;
+        state.page = p;
+        loadList();
+        // keep detail; scroll list to top
+        listEl.scrollTop = 0;
+      }
+
+      function applySearch() {
+        state.search = searchInput.value.trim();
+        state.page = 1;
+        loadList();
+      }
+
+      // Wire events
+      searchBtn.addEventListener('click', applySearch);
+      searchInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); applySearch(); }
+      });
+      categorySelect.addEventListener('change', () => {
+        state.category = categorySelect.value;
+        state.page = 1;
+        loadList();
+      });
+      orderSelect.addEventListener('change', () => {
+        state.order = orderSelect.value;
+        state.page = 1;
+        loadList();
+      });
+      prevBtn.addEventListener('click', () => goPage(state.page - 1));
+      nextBtn.addEventListener('click', () => goPage(state.page + 1));
+
+      // Initial load
+      loadList();
+    })();
+  </script>
+</body>
+</html>

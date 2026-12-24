@@ -327,9 +327,18 @@
               <div class="resource-embed-wrap">
                 <div class="resource-embed-head">
                   <span>在线资源下载器</span>
-                  <a class="link-btn" href="./downloader/index.html" target="_blank" rel="noopener">新窗口打开</a>
+                  <a id="downloader-open-link" class="link-btn" href="./downloader/index.html" target="_blank" rel="noopener">新窗口打开</a>
                 </div>
-                <iframe id="downloader-frame" class="downloader-frame" src="./downloader/index.html?embed=1" title="Downloader" loading="lazy"></iframe>
+                <div class="view-nav settings-tabs" id="dl-tabs" style="margin:8px 0 10px">
+                  <a id="nav-dl-official" class="settings-tab active" href="javascript:;">官谱</a>
+                  <a id="nav-dl-phira" class="settings-tab" href="javascript:;">Phira</a>
+                </div>
+                <div id="view-dl-official">
+                  <iframe id="downloader-frame" class="downloader-frame" src="./downloader/index.html?embed=1" title="Downloader" loading="lazy"></iframe>
+                </div>
+                <div id="view-dl-phira" class="hide">
+                  <iframe id="phira-frame" class="downloader-frame" src="./phira/index.html?embed=1" title="Phira Downloader" loading="lazy"></iframe>
+                </div>
               </div>
               <div class="resource-local">
                 <div class="section-head">
@@ -742,6 +751,27 @@
           setTimeout(relocateRmg, 500);
           setTimeout(relocateRmg, 2000);
         }
+
+        // Downloader sub-tabs (官谱 / Phira)
+        (function () {
+          const tabOfficial = document.getElementById('nav-dl-official');
+          const tabPhira = document.getElementById('nav-dl-phira');
+          const paneOfficial = document.getElementById('view-dl-official');
+          const panePhira = document.getElementById('view-dl-phira');
+          const openLink = document.getElementById('downloader-open-link');
+          if (!tabOfficial || !tabPhira || !paneOfficial || !panePhira) return;
+          function activate(which) {
+            const isPhira = which === 'phira';
+            tabOfficial.classList.toggle('active', !isPhira);
+            tabPhira.classList.toggle('active', isPhira);
+            paneOfficial.classList.toggle('hide', isPhira);
+            panePhira.classList.toggle('hide', !isPhira);
+            if (openLink) openLink.href = isPhira ? './phira/index.html' : './downloader/index.html';
+          }
+          tabOfficial.addEventListener('click', () => activate('official'));
+          tabPhira.addEventListener('click', () => activate('phira'));
+          activate('official');
+        })();
       })();
     </script>
       <script src="./import-bridge.js"></script>
