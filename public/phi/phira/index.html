@@ -213,8 +213,7 @@
 
       function buildListUrl() {
         const u = new URL(API_BASE + '/chart');
-        u.searchParams.set('pageNum', String(state.page));
-        u.searchParams.set('pageSize', String(state.pageSize));
+        u.searchParams.set('page', String(state.page));
         if (state.search) u.searchParams.set('search', state.search);
         // Category mapping (Phira-style): 全部 / 已上架 / 未上架 / 特殊
         if (state.category === 'ranked') u.searchParams.set('ranked', 'true');
