@@ -2063,7 +2063,7 @@
 
                 if ('serviceWorker' in navigator) {
                     _piMark('pi-s5', 'active');
-                    const reg = await navigator.serviceWorker.register(getBasePath() + 'sw.js', { scope: getBasePath() });
+                    const reg = await navigator.serviceWorker.register(getBasePath() + 'sw.js', { scope: getBasePath(), updateViaCache: 'none' });
                     
                     await navigator.serviceWorker.ready;
                     

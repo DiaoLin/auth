@@ -49,6 +49,7 @@ self.$scramjet = {
 
 importScripts(basePath + "vendor/scramjet.all.js");
 importScripts(basePath + "vendor/bare-mux-index.js");
+// sw-version: 2026-04-11-fix1
 
 const { ScramjetServiceWorker } = $scramjetLoadWorker();
 const scramjet = new ScramjetServiceWorker({
