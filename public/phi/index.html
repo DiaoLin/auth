@@ -79,6 +79,9 @@
             <button id="landing-rmg" class="btn btn-ghost" type="button">
               <span class="btn-main">资源管理</span><span class="btn-sub">Downloader</span>
             </button>
+            <button id="landing-rotate" class="btn btn-ghost rotate-btn" type="button" title="将整个网页旋转 90°">
+              <span class="btn-main">⟳ 旋转 90°</span><span class="btn-sub">Rotate</span>
+            </button>
           </div>
 
           <p class="landing-note" id="landing-note">未检测到已加载谱面。你可以打开资源管理下载/导入，或在设置中手动上传。</p>
@@ -95,6 +98,7 @@
         <span class="hud-label">已暂停 / Paused</span>
         <button id="hud-settings" class="hud-btn" type="button" title="设置 / Settings">⚙ 设置</button>
         <button id="hud-back" class="hud-btn" type="button" title="主页 / Home">⌂ 主页</button>
+        <button id="hud-rotate" class="hud-btn" type="button" title="旋转 90° / Rotate">⟳</button>
       </div>
 
       <!-- Existing covers (restyled as settings modals) -->
@@ -364,6 +368,20 @@
         const hud = document.getElementById('hud');
         const autoplay = document.getElementById('autoplay');
         const landingAutoplay = document.getElementById('landing-autoplay');
+        const ROTATE_KEY = 'simphi_rotated_v1';
+
+        function applyRotate(rotated) {
+          document.body.classList.toggle('phi-rotated', !!rotated);
+          try { localStorage.setItem(ROTATE_KEY, rotated ? '1' : '0'); } catch (_) {}
+          window.dispatchEvent(new Event('resize'));
+          setTimeout(() => window.dispatchEvent(new Event('resize')), 120);
+        }
+        function toggleRotate() { applyRotate(!document.body.classList.contains('phi-rotated')); }
+        applyRotate((() => { try { return localStorage.getItem(ROTATE_KEY) === '1'; } catch (_) { return false; } })());
+        ['landing-rotate', 'hud-rotate'].forEach(id => {
+          const el = document.getElementById(id);
+          if (el) el.addEventListener('click', toggleRotate);
+        });
 
         function setHudVisible(visible) {
           if (!hud) return;
