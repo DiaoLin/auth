@@ -720,10 +720,13 @@
         if (closeSettings) closeSettings.addEventListener('click', closeOverlays);
         if (closeRmg) closeRmg.addEventListener('click', closeOverlays);
         if (hudBack) hudBack.addEventListener('click', function () {
-          const btnPause = document.getElementById('btn-pause');
-          if (btnPause) btnPause.click();
+          // Go home immediately: stop/reset current run, then return to landing.
+          stopIfNeeded();
+          hideResultOverlay();
           setHudVisible(false);
           if (landing) landing.classList.remove('hidden');
+          closeOverlays();
+          refreshReady();
         });
 
         if (landingStart) landingStart.addEventListener('click', function () {
