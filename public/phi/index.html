@@ -572,6 +572,72 @@
         function hideResultOverlay() { if (resultOverlay) { resultOverlay.classList.remove('show'); resultOverlay.setAttribute('aria-hidden','true'); } }
 
         window.addEventListener('simphi-result', () => { showResultOverlay(); });
+        // Lock start button while resources are loading after start is pressed.
+        (function () {
+          const startBtn = document.getElementById('landing-start');
+          if (!startBtn) return;
+          const main = startBtn.querySelector('.btn-main');
+          const sub = startBtn.querySelector('.btn-sub');
+          let loading = false;
+          let timer = null;
+
+          function setLoading(on) {
+            loading = !!on;
+            window.__simphiStartLoading = !!on;
+            clearTimeout(timer);
+            if (on) {
+              startBtn.disabled = true;
+              if (main) main.textContent = '加载资源中';
+              if (sub) sub.textContent = 'Loading...';
+              startBtn.classList.add('is-loading');
+              timer = setTimeout(() => { setLoading(false); }, 30000);
+            } else {
+              startBtn.classList.remove('is-loading');
+              // Restore correct ready/disabled state and label.
+              try { refreshReady(); } catch (_) {
+                startBtn.disabled = false;
+                if (main) main.textContent = '开始';
+                if (sub) sub.textContent = 'Start';
+              }
+            }
+          }
+
+          // Capture phase: lock immediately when user initiates start.
+          startBtn.addEventListener('click', (e) => {
+            if (loading) {
+              e.preventDefault();
+              e.stopImmediatePropagation();
+              return;
+            }
+            if (startBtn.disabled) return;
+            setLoading(true);
+          }, true);
+
+          // If other code toggles disabled/text while loading, keep the loading lock.
+          const mo = new MutationObserver(() => {
+            if (!loading) return;
+            if (!startBtn.disabled) startBtn.disabled = true;
+            if (main && main.textContent !== '加载资源中') main.textContent = '加载资源中';
+            if (sub && sub.textContent !== 'Loading...') sub.textContent = 'Loading...';
+          });
+          mo.observe(startBtn, { attributes: true, attributeFilter: ['disabled', 'class'], childList: true, subtree: true, characterData: true });
+
+          window.addEventListener('simphi-play', () => setLoading(false));
+          window.addEventListener('simphi-stop', () => setLoading(false));
+          // Unlock on visible error messages.
+          const msg = document.getElementById('msg-out');
+          if (msg) {
+            const mo2 = new MutationObserver(() => {
+              if (!loading) return;
+              const t = (msg.textContent || '').toLowerCase();
+              if (t.includes('error') || t.includes('错误') || t.includes('failed') || t.includes('失败')) {
+                setLoading(false);
+              }
+            });
+            mo2.observe(msg, { childList: true, subtree: true, characterData: true });
+          }
+        })();
+
         window.addEventListener('simphi-play', function () {
           setHudVisible(false);
           if (landing) landing.classList.add('hidden');
@@ -685,8 +751,15 @@
         function refreshReady() {
           const ready = isReady();
           if (landingStart) {
-            landingStart.disabled = !ready;
+            const loading = !!window.__simphiStartLoading;
+            landingStart.disabled = loading ? true : !ready;
             landingStart.classList.toggle('is-ready', ready);
+            if (!loading) {
+              const main = landingStart.querySelector('.btn-main');
+              const sub = landingStart.querySelector('.btn-sub');
+              if (main) main.textContent = '开始';
+              if (sub) sub.textContent = 'Start';
+            }
           }
           if (landingDot) landingDot.classList.toggle('ready', ready);
           if (landingNote) landingNote.textContent = ready
