@@ -45,7 +45,7 @@
             <h1 class="landing-title">sim-<span class="accent">phi</span></h1>
             <h1 class="title" style="display:none" aria-hidden="true"></h1>
             <p class="landing-sub">导入谱面资源，然后开始游玩</p>
-            <p class="landing-sub" style="margin-top:6px;font-size:13px;color:#94a3b8">现已收录全部官谱，计划收录更多自制谱</p>
+            <p class="landing-sub" style="margin-top:6px;font-size:13px;color:#94a3b8">现已收录所有官谱和Phira自制谱</p>
           </div>
 
           <div id="import-progress" class="import-progress" style="display:none" aria-live="polite">
@@ -454,7 +454,24 @@
         function stopIfNeeded() {
           const sp = getSimphi();
           if (!sp) return;
-          if (!isStopped()) { try { sp.btnPlay?.click?.(); } catch (_) {} }
+          try {
+            if (sp.emitter?.eq?.('stop')) return;
+            // If paused, resume first then stop (btnPlay toggles play/stop).
+            if (sp.emitter?.eq?.('pause')) {
+              let done = false;
+              const doStop = () => {
+                if (done) return;
+                done = true;
+                window.removeEventListener('simphi-play', doStop);
+                try { if (!sp.emitter?.eq?.('stop')) sp.btnPlay?.click?.(); } catch (_) {}
+              };
+              window.addEventListener('simphi-play', doStop, { once: true });
+              try { sp.btnPause?.click?.(); } catch (_) {}
+              setTimeout(doStop, 200);
+              return;
+            }
+            sp.btnPlay?.click?.();
+          } catch (_) {}
         }
         function getMemInfo() {
           const sp = getSimphi();
@@ -753,23 +770,31 @@
 
         function refreshReady() {
           const ready = isReady();
+          const parsing = !!window.__simphiImportParsing;
           if (landingStart) {
             const loading = !!window.__simphiStartLoading;
-            landingStart.disabled = loading ? true : !ready;
-            landingStart.classList.toggle('is-ready', ready);
-            if (!loading) {
+            const blocked = loading || parsing;
+            landingStart.disabled = blocked ? true : !ready;
+            landingStart.classList.toggle('is-ready', ready && !blocked);
+            if (parsing && !loading) {
+              const main = landingStart.querySelector('.btn-main');
+              const sub = landingStart.querySelector('.btn-sub');
+              if (main) main.textContent = '解析谱面中';
+              if (sub) sub.textContent = 'Reading files...';
+            } else if (!loading) {
               const main = landingStart.querySelector('.btn-main');
               const sub = landingStart.querySelector('.btn-sub');
               if (main) main.textContent = '开始';
               if (sub) sub.textContent = 'Start';
             }
           }
-          if (landingDot) landingDot.classList.toggle('ready', ready);
-          if (landingNote) landingNote.textContent = ready
-            ? '谱面已就绪，可以开始。'
-            : '未检测到已加载谱面。你可以打开资源管理下载/导入，或在设置中手动上传。';
+          if (landingDot) landingDot.classList.toggle('ready', ready && !parsing);
+          if (landingNote) landingNote.textContent = parsing
+            ? '正在解析导入的谱面文件，请稍候…'
+            : (ready ? '谱面已就绪，可以开始。' : '未检测到已加载谱面。你可以打开资源管理下载/导入，或在设置中手动上传。');
         }
 
+        window.addEventListener('simphi-import-parsing', function () { refreshReady(); });
         window.addEventListener('simphi-import-done', function () { refreshReady(); });
         window.addEventListener('simphi-import-error', function () { refreshReady(); });
         if (msgOut) {

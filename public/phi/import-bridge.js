@@ -52,6 +52,63 @@
     }
     return window.__simphi || null;
   }
+  function snapshotCharts(simphi) {
+    try { return new Set((simphi && simphi.charts && simphi.charts.keys) ? Array.from(simphi.charts.keys()) : []); }
+    catch (_) { return new Set(); }
+  }
+
+  async function waitForImportedChart(simphi, beforeKeys, timeoutMs) {
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+      try {
+        const keys = (simphi && simphi.charts && simphi.charts.keys) ? Array.from(simphi.charts.keys()) : [];
+        for (let i = keys.length - 1; i >= 0; i--) {
+          if (!beforeKeys.has(keys[i])) return keys[i];
+        }
+        // Fallback: if nothing "new" but a chart exists and selectchart changed, return current.
+      } catch (_) {}
+      await new Promise(r => setTimeout(r, 120));
+    }
+    return null;
+  }
+
+  async function waitForReadingSettled(timeoutMs, chartFound) {
+    // Best-effort: wait until status text no longer mentions "reading files".
+    const start = Date.now();
+    let sawReading = false;
+    while (Date.now() - start < timeoutMs) {
+      const nodes = [];
+      const msg = document.getElementById('msg-out');
+      if (msg) nodes.push(msg);
+      // common status containers
+      document.querySelectorAll('#mask, .mask, .status, [id*="status"], [class*="status"]').forEach(n => nodes.push(n));
+      const text = nodes.map(n => (n.textContent || '')).join('\n').toLowerCase();
+      const reading = text.includes('reading files') || text.includes('reading file') || text.includes('读取文件');
+      if (reading) sawReading = true;
+      if (sawReading && !reading) return true;
+      // If we never observed the reading text but chart is already present, don't block long.
+      if (!sawReading && chartFound && (Date.now() - start) > 1500) return true;
+      await new Promise(r => setTimeout(r, 120));
+    }
+    return false;
+  }
+
+  function selectChartByName(simphi, chartName) {
+    if (!simphi || !chartName) return false;
+    try {
+      const sel = simphi.selectchart;
+      if (!sel) return false;
+      const opts = Array.from(sel.options || []);
+      const match = opts.find(o => o.value === chartName || o.textContent === chartName);
+      if (!match) return false;
+      sel.value = match.value;
+      sel.dispatchEvent(new Event('change'));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   async function importBlobRecord(record, key) {
     if (!record) { show(0, 'Import failed: chart data not found.'); return; }
     const name = record.name || 'chart.pez';
@@ -59,15 +116,31 @@
     const simphi = await waitForSimphi(15000);
     if (!simphi || !simphi.uploader) { show(0, 'Import failed: simulator not ready.'); return; }
     show(100, 'Importing...');
+    window.__simphiImportParsing = true;
+    window.dispatchEvent(new CustomEvent('simphi-import-parsing', { detail: { name } }));
     try {
+      const beforeKeys = snapshotCharts(simphi);
       const ab = buf instanceof ArrayBuffer ? buf : (buf.buffer ? buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) : buf);
-      simphi.uploader.fireLoad({ name }, ab);
-      show(100, 'Import complete. Ready to play.');
+      await Promise.resolve(simphi.uploader.fireLoad({ name }, ab));
+
+      // Wait for parsing/reading to settle and chart to appear.
+      show(100, 'Reading files...');
+      const newChart = await waitForImportedChart(simphi, beforeKeys, 30000);
+      await waitForReadingSettled(15000, !!newChart);
+      // Give select/options a moment to update.
+      await new Promise(r => setTimeout(r, 150));
+      const chartToSelect = newChart || (simphi.selectchart && simphi.selectchart.value) || null;
+      if (chartToSelect) selectChartByName(simphi, chartToSelect);
+
+      window.__simphiImportParsing = false;
       window.__simphiImportDone = true;
-      window.dispatchEvent(new CustomEvent('simphi-import-done', { detail: { name } }));
+      window.dispatchEvent(new CustomEvent('simphi-import-done', { detail: { name, chart: chartToSelect } }));
+      show(100, 'Import complete. Ready to play.');
       if (key) deleteBlob(key);
     } catch (e) {
       console.error(e);
+      window.__simphiImportParsing = false;
+      window.dispatchEvent(new CustomEvent('simphi-import-error', { detail: e }));
       show(0, 'Import failed: ' + (e && e.message || e));
     }
   }
