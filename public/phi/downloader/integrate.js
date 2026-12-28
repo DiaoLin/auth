@@ -12,13 +12,13 @@ export async function deliverOfficialChart({ song, difficulty, downloadOnly, bui
       status('正在检查本地谱面库…');
       const decision = await checkOnlineImport(source);
       if (decision.action === 'cancel') {
-        status('已取消导入。');
+        status('已取消导入。', true);
         return;
       }
       if (decision.action === 'local') {
         status('正在使用本地副本…');
-        await useChartInSimulator(decision.key, decision.path, embedded);
-        status('已使用本地副本。');
+        await useChartInSimulator(decision.key, decision.path, embedded, status);
+        status('已使用本地副本。', true);
         return;
       }
     }
@@ -26,16 +26,16 @@ export async function deliverOfficialChart({ song, difficulty, downloadOnly, bui
     const { blob, fileName } = await build();
     if (downloadOnly) {
       save(blob, fileName);
-      status(`已下载 ${fileName}`);
+      status(`已下载 ${fileName}`, true);
       return;
     }
     status('正在导入到模拟器…');
-    const result = await sendChartToSimulator(blob, fileName, embedded, [source]);
+    const result = await sendChartToSimulator(blob, fileName, embedded, [source], status);
     status(result?.cancelled ? '已取消导入。' : !embedded ? '正在跳转到模拟器…'
-      : result.reused ? '已使用本地副本。' : `已导入 ${fileName}`);
+      : result.reused ? '已使用本地副本。' : `已导入 ${fileName}`, true);
   } catch (error) {
     const title = downloadOnly ? '下载失败' : '导入失败';
-    status(title);
+    status(title, true);
     void phiNotice(title, error.message || String(error));
   }
 }

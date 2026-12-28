@@ -13,20 +13,15 @@ const groups = new Map();
 let saved = [];
 let pending = false;
 let refreshVersion = 0;
+let lastStatus;
 const playHistory = createPlayHistoryView(render);
 const initialIndex = listCharts().then(backfill).then(refresh).catch(error => console.warn('无法读取谱面索引：', error));
 
-function feedback(text, percent, error = false) {
-  const progress = document.getElementById('import-progress');
-  progress.style.display = '';
-  document.getElementById('import-progress-fill').style.width = `${percent}%`;
-  document.getElementById('import-progress-text').textContent = text;
-  for (const id of ['resource-feedback', 'upload-feedback']) {
-    const status = document.getElementById(id);
-    status.textContent = text;
-    status.classList.toggle('danger', error);
-    status.hidden = false;
-  }
+function displayStatus() {
+  const status = lastStatus && document.getElementById(lastStatus.id);
+  if (!status) return;
+  if (status.textContent !== lastStatus.text) status.textContent = lastStatus.text;
+  status.classList.toggle('danger', lastStatus.error);
 }
 
 function signal(type, detail) {
@@ -50,16 +45,30 @@ async function getEngine() {
   return window.__simphi;
 }
 
-async function run(action, task, source) {
+async function run(action, task, { source, statusId, onProgress } = {}) {
   if (pending) return { ok: false, error: '有其他资源操作正在进行，请稍后重试。' };
   pending = window.__simphiImportParsing = true;
+  if (lastStatus) {
+    const previous = document.getElementById(lastStatus.id);
+    if (previous) previous.textContent = '';
+    lastStatus = undefined;
+  }
+  function report(text, error = false) {
+    if (!statusId) return;
+    lastStatus = { id: statusId, text, error };
+    displayStatus();
+  }
+  function progress(text) {
+    report(text);
+    onProgress?.(text);
+  }
   let detail;
   let result;
   try {
-    feedback(`正在${action}…`, 15);
+    progress(`正在${action}…`);
     signal('import-parsing');
     render();
-    detail = await task();
+    detail = await task(progress);
     result = { ok: true };
   } catch (error) {
     result = { ok: false, error: `${action}失败：${error.message || error}` };
@@ -69,9 +78,7 @@ async function run(action, task, source) {
 
   const message = result.error ?? (detail?.cancelled ? `${action}已取消。`
     : detail?.reused ? `${action}完成：已使用本地副本。` : `${action}完成。`);
-  feedback(message, result.ok && !detail?.cancelled ? 100 : 0, !result.ok);
-  const engine = window.__simphi?.main;
-  if (engine?.chartResources.ready) engine.sendText(message);
+  report(message, !result.ok);
   signal('resources-changed');
   render();
   void refresh();
@@ -206,23 +213,32 @@ async function loadLocal(key, path) {
   return { ...result, reused: true };
 }
 
-async function importRecord(record, { sources = [], allowLoose = false, onDecision } = {}) {
+async function importRecord(record, { progress, sources = [], allowLoose = false, onDecision }) {
   const simphi = await getEngine();
-  feedback('正在检查谱面包是否重复…', 30);
+  progress(sources.some(({ version }) => version?.kind === 'package-sha256') ? '正在校验谱面包…' : '正在检查谱面包是否重复…');
   const digest = await packageDigest(record);
   for (const { version } of sources) {
     if (version?.kind === 'package-sha256' && digest !== version.value) throw new Error('谱面包的 SHA-256 与线上校验值不一致。');
   }
   const exact = await findPackage('digest', digest);
-  if (exact) return reusePackage(exact, sources);
+  if (exact) {
+    progress('正在加载本地副本…');
+    return reusePackage(exact, sources);
+  }
   const inspection = await inspectResources(simphi, record);
   const metadata = await fingerprintCharts(inspection, digest);
   // Only the first import during migration may need to wait for the one-time old-library scan.
   await initialIndex;
   const migrated = await findPackage('digest', digest);
-  if (migrated) return reusePackage(migrated, sources);
+  if (migrated) {
+    progress('正在加载本地副本…');
+    return reusePackage(migrated, sources);
+  }
   const equivalent = await findPackage('content', metadata.content);
-  if (equivalent) return reusePackage(equivalent, sources, metadata.charts);
+  if (equivalent) {
+    progress('正在加载本地副本…');
+    return reusePackage(equivalent, sources, metadata.charts);
+  }
   if (!allowLoose) {
     let decision;
     try {
@@ -231,10 +247,13 @@ async function importRecord(record, { sources = [], allowLoose = false, onDecisi
       onDecision?.(false);
     }
     if (decision.action === 'cancel') return { cancelled: true };
-    if (decision.action === 'local') return loadLocal(decision.key, decision.path);
+    if (decision.action === 'local') {
+      progress('正在加载本地副本…');
+      return loadLocal(decision.key, decision.path);
+    }
   }
 
-  feedback('正在加载谱面与资源…', 65);
+  progress('正在加载谱面与资源…');
   const decoded = await decodeResources(simphi, inspection, allowLoose);
   const key = newChartKey();
   if (!metadata.charts.length) return loadRecord({ key, record, decoded });
@@ -280,17 +299,34 @@ function button(text, handler, disabled = pending) {
   return element;
 }
 
-function makeRow(name, status, selected) {
+function makeRow(name, status, selected, fileName = name) {
   const row = document.createElement('div');
   row.className = 'chart-item' + (selected ? ' active' : '');
+  const header = document.createElement('div');
+  header.className = 'chart-item-main';
   const title = document.createElement('span');
   title.className = 'chart-item-name';
-  title.textContent = title.title = name;
+  title.textContent = name;
+  title.title = fileName === name ? name : `${name}\n${fileName}`;
   const meta = document.createElement('span');
   meta.className = 'chart-item-meta';
   meta.textContent = status;
-  row.append(title, meta);
-  return row;
+  header.append(title, meta);
+  row.append(header);
+  return { row, header };
+}
+
+const chartLabel = ({ name, level }) => level ? `${name} · ${level}` : name;
+
+function rowActions(key) {
+  const status = document.createElement('span');
+  status.id = `chart-action-${encodeURIComponent(key)}`;
+  status.className = 'chart-item-meta action-status';
+  status.setAttribute('role', 'status');
+  return {
+    status,
+    run: (action, task, source) => run(action, task, { source, statusId: status.id }),
+  };
 }
 
 function render() {
@@ -301,10 +337,10 @@ function render() {
   const names = new Map(Array.from(simphi?.selectchart.options || [], option => [option.value, option.textContent]));
   const labels = new Map(saved.map(item => [item.key, item]));
   const associated = new Set();
-  function addHistory(row, chart, siblings = []) {
+  function addHistory(header, chart, siblings = []) {
     const matches = playHistory.matches(chart, siblings);
     for (const item of matches) associated.add(item.key);
-    playHistory.decorate(row, chart, matches, JSON.stringify([chart.libraryKey, chart.path]));
+    playHistory.decorate(header, chart, matches, JSON.stringify([chart.libraryKey, chart.path]));
   }
   for (const [key, group] of groups) {
     if (!labels.get(key)?.charts?.length) labels.set(key, group.metadata);
@@ -314,62 +350,70 @@ function render() {
     const group = groups.get(key);
     const keys = chartKeys(simphi, group);
     const selected = keys.includes(current);
-    const status = keys.length ? `已加载 · ${keys.length} 张谱面${selected ? ' · 当前' : ''}` : '未加载';
-    const row = makeRow(name, status + sizeText(size), selected);
-    if (keys.length) {
-      if (keys.length === 1) row.append(button('选择', () => selectChart(simphi, keys[0])));
-      row.append(button('卸载', () => run('卸载', () => removeLoaded(key))));
-    } else {
-      row.append(button('加载', () => run('加载', async () => loadRecord({ key, record: await readChart(key) }), 'library')));
-    }
-    row.append(button('删除', async () => {
-      const choice = await showPhiDialog({ title: '彻底删除谱面包',
-        message: `彻底删除“${name}”？这会卸载谱面并删除浏览器里保存的谱面包。`,
-        choices: [['delete', '彻底删除']] });
-      if (choice !== 'delete') return;
-      void run('删除', async () => {
-        await removeLoaded(key);
-        await deleteChart(key);
-        saved = saved.filter(item => item.key !== key);
-      });
-    }));
-    rows.push(row);
     const charts = new Map((metadata.charts || []).map(chart => [chart.path, chart]));
     for (const key of keys) {
       const path = key.slice(group.prefix.length);
       if (!charts.has(path)) charts.set(path, { path });
     }
     const snapshots = [...charts.values()].map(chart => chartSnapshot(metadata, chart));
+    const single = snapshots.length === 1 ? snapshots[0] : null;
+    const label = single && single.name !== single.path ? chartLabel(single) : name;
+    const status = keys.length ? `已加载 · ${keys.length} 张谱面${selected ? ' · 当前' : ''}` : '未加载';
+    const { row, header } = makeRow(label, status + sizeText(size), selected, name);
+    const actions = rowActions(JSON.stringify([key]));
+    if (keys.length) {
+      if (keys.length === 1) header.append(button('选择', () => selectChart(simphi, keys[0])));
+      header.append(button('卸载', () => actions.run('卸载', () => removeLoaded(key))));
+    } else {
+      header.append(button('加载', () => actions.run('加载', async () => loadRecord({ key, record: await readChart(key) }), 'library')));
+    }
+    header.append(button('删除', async () => {
+      const choice = await showPhiDialog({ title: '彻底删除谱面包',
+        message: `彻底删除“${name}”？这会卸载谱面并删除浏览器里保存的谱面包。`,
+        choices: [['delete', '彻底删除']] });
+      if (choice !== 'delete') return;
+      void actions.run('删除', async () => {
+        await removeLoaded(key);
+        await deleteChart(key);
+        saved = saved.filter(item => item.key !== key);
+      });
+    }));
+    row.append(actions.status);
+    rows.push(row);
+    if (single) {
+      addHistory(header, single);
+      continue;
+    }
     for (const snapshot of snapshots) {
-      if (charts.size === 1) {
-        addHistory(row, snapshot);
-        continue;
-      }
       const loaded = group && group.prefix + snapshot.path;
-      const label = `${snapshot.name}${snapshot.level ? ` · ${snapshot.level}` : ''}`;
-      const child = makeRow(label, loaded === current ? '当前谱面' : '', loaded === current);
+      const { row: child, header: childHeader } = makeRow(chartLabel(snapshot), loaded === current ? '当前谱面' : '', loaded === current);
       child.classList.add('chart-item-child');
-      if (keys.includes(loaded)) child.append(button('选择', () => selectChart(simphi, loaded)));
-      else child.append(button('加载此谱面', () => run('加载', () => loadLocal(key, snapshot.path), 'library')));
-      addHistory(child, snapshot, snapshots);
+      const actions = rowActions(JSON.stringify([key, snapshot.path]));
+      if (keys.includes(loaded)) childHeader.append(button('选择', () => selectChart(simphi, loaded)));
+      else childHeader.append(button('加载此谱面', () => actions.run('加载', () => loadLocal(key, snapshot.path), 'library')));
+      child.append(actions.status);
+      addHistory(childHeader, snapshot, snapshots);
       rows.push(child);
     }
   }
   for (const key of simphi?.charts.keys() || []) {
     if (key.startsWith('@pack/')) continue;
     const name = names.get(key) || key;
-    const row = makeRow(name, '仅在内存中', current === key);
-    row.append(button('选择', () => selectChart(simphi, key)), button('卸载', () => run('卸载', () => removeLoaded(null, key))));
-    addHistory(row, memoryChartSnapshot(key, name, '', simphi.chartsMD5.get(key)));
+    const { row, header } = makeRow(name, '仅在内存中', current === key);
+    const actions = rowActions(JSON.stringify([null, key]));
+    header.append(button('选择', () => selectChart(simphi, key)), button('卸载', () => actions.run('卸载', () => removeLoaded(null, key))));
+    row.append(actions.status);
+    addHistory(header, memoryChartSnapshot(key, name, '', simphi.chartsMD5.get(key)));
     rows.push(row);
   }
   for (const entries of playHistory.orphanGroups(associated)) {
     const { chart, key } = entries[0];
-    const row = makeRow(`${chart.name}${chart.level ? ` · ${chart.level}` : ''}`, '历史记录（谱面已删除）', false);
-    playHistory.decorate(row, chart, entries, key, true);
+    const { row, header } = makeRow(chartLabel(chart), '历史记录（谱面已删除）', false);
+    playHistory.decorate(header, chart, entries, key, true);
     rows.push(row);
   }
-  list.replaceChildren(...(rows.length ? rows : [makeRow('暂无本地谱面', '', false)]));
+  list.replaceChildren(...(rows.length ? rows : [makeRow('暂无本地谱面', '', false).row]));
+  displayStatus();
   playHistory.afterRender();
 }
 
@@ -421,11 +465,11 @@ async function showImportError(result) {
 
 // Plugins let the user decide about already-known charts before requesting any package resources.
 export async function importOnlineFiles(getSources, fetchRecord) {
-  const result = await run('导入', async () => {
-    feedback('正在读取线上谱面信息…', 18);
+  const result = await run('导入', async progress => {
+    progress('正在读取线上谱面信息…');
     const sources = await getSources();
     if (!sources.length) throw new Error('没有找到可用的线上谱面。');
-    feedback('正在检查本地谱面库…', 20);
+    progress('正在检查本地谱面库…');
     const downloads = [];
     const local = [];
     for (const source of sources) {
@@ -437,8 +481,8 @@ export async function importOnlineFiles(getSources, fetchRecord) {
     let imported;
     let selected;
     if (downloads.length) {
-      feedback('正在下载谱面文件…', 25);
-      imported = await importRecord(await fetchRecord(downloads), { sources: downloads });
+      progress('正在下载谱面文件…');
+      imported = await importRecord(await fetchRecord(downloads), { sources: downloads, progress });
       if (imported.cancelled) return imported;
       selected = (await getEngine()).selectchart.value;
     }
@@ -449,7 +493,7 @@ export async function importOnlineFiles(getSources, fetchRecord) {
     }
     if (local.length) selectChart(await getEngine(), selected);
     return imported;
-  }, 'plugin');
+  }, { source: 'plugin', statusId: 'import-progress-text' });
   return showImportError(result);
 }
 
@@ -468,11 +512,11 @@ export async function downloadRecord(source) {
   return { name, files: [{ path: name, blob: await fetchImportBlob(source) }] };
 }
 
-window.__simphiUploadFiles = files => {
+window.__simphiUploadFiles = (files, statusId = 'upload-feedback') => {
   const first = files[0];
   const name = first.webkitRelativePath.split('/')[0] || (files.length > 1 ? `${first.name} 等 ${files.length} 个文件` : first.name);
   const record = { name, files: files.map(blob => ({ path: blob.webkitRelativePath || blob.name, blob })) };
-  return run('导入', () => importRecord(record, { allowLoose: true }), 'upload');
+  return run('导入', progress => importRecord(record, { allowLoose: true, progress }), { source: 'upload', statusId });
 };
 
 window.addEventListener('message', async (event) => {
@@ -482,14 +526,17 @@ window.addEventListener('message', async (event) => {
   if (!frame && (!window.opener || event.source !== window.opener)) return;
   const name = typeof data.name === 'string' ? data.name : 'chart.pez';
   const reply = (type, detail) => event.source.postMessage({ type, requestId: data.requestId, ...detail }, event.origin);
-  const result = await run('导入', () => {
+  const result = await run('导入', progress => {
     const blob = data.blob instanceof Blob ? data.blob : data.buffer instanceof ArrayBuffer ? new Blob([data.buffer]) : null;
-    if (!blob && typeof data.key === 'string' && data.key) return loadLocal(data.key, data.path);
+    if (!blob && typeof data.key === 'string' && data.key) {
+      progress('正在加载本地副本…');
+      return loadLocal(data.key, data.path);
+    }
     if (!blob?.size) throw new Error('收到的谱面包为空。');
     const record = { name, files: [{ path: name, blob }] };
     const sources = Array.isArray(data.sources) ? data.sources : [];
-    return importRecord(record, { sources, onDecision: waiting => reply('simphi-import-decision', { waiting }) });
-  }, 'online');
+    return importRecord(record, { sources, progress, onDecision: waiting => reply('simphi-import-decision', { waiting }) });
+  }, { source: 'online', onProgress: text => reply('simphi-import-progress', { text }) });
   reply('simphi-import-result', result);
 });
 
@@ -513,19 +560,22 @@ if (key || remote) {
     url.hash = hash.toString();
   }
   history.replaceState(history.state, '', url);
-  void run('导入', async () => {
+  void run('导入', async progress => {
     if (key) {
       const transferred = await takeChartTransfer(key);
-      if (!transferred) return loadLocal(key, path);
+      if (!transferred) {
+        progress('正在加载本地副本…');
+        return loadLocal(key, path);
+      }
       const { blob, name, sources } = transferred;
-      return importRecord({ name, files: [{ path: name, blob }] }, { sources });
+      return importRecord({ name, files: [{ path: name, blob }] }, { sources, progress });
     }
     const source = new URL(remote, location.href);
-    feedback('正在检查本地谱面库…', 20);
+    progress('正在检查本地谱面库…');
     await checkOnlineImport();
-    feedback('正在下载谱面文件…', 25);
-    return importRecord(await downloadRecord(source));
-  }, 'link').then(showImportError);
+    progress('正在下载谱面文件…');
+    return importRecord(await downloadRecord(source), { progress });
+  }, { source: 'link', statusId: 'import-progress-text' }).then(showImportError);
 } else {
   void refresh();
 }

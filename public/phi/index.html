@@ -10,7 +10,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Saira:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet" />
     <link rel="stylesheet" href="./utils/style.css?v=2" />
-    <link rel="stylesheet" href="./style.css?v=2" />
+    <link rel="stylesheet" href="./style.css?v=3" />
     <script>
       eval("try{eval(\"'use strict';{async(a=1)=>1}\")}catch(e){location.href=\"/412.html\"}");
     </script>
@@ -19,14 +19,23 @@
     <script type="module" src="./script-1.5.9.2.js?v=3"></script>
     <style>
       .chart-item-child { margin-inline-start: 1.25rem; }
-      .chart-item { flex-wrap: wrap; }
+      .chart-item { display: block; }
+      .chart-item-main { display: flex; align-items: center; gap: 10px; overflow-x: auto; }
+      .chart-item-main .chart-item-name { min-width: 7rem; }
+      .chart-item-main > :not(.chart-item-name) { flex: none; white-space: nowrap; }
+      .chart-item-main .chart-item-meta:empty { display: none; }
+      @media (max-width: 640px) { .chart-item-main .chart-item-name { flex: 1 0 auto; } }
       .chart-item button { white-space: nowrap; }
-      #resource-feedback { margin: 0 20px; }
-      #resource-feedback[hidden], #upload-feedback[hidden] { display: none; }
+      .action-status { margin: 0; overflow-wrap: anywhere; }
+      .action-status:empty { display: none; }
+      .chart-item .action-status:not(:empty) { display: block; margin-top: 6px; }
+      #import-progress-text { margin-top: 8px; color: #d7fafe; font-weight: 500; }
+      #import-progress-text.danger { color: #fda4af; }
+      body.phi-rotated .landing-card > #import-progress-text { grid-column: 2; grid-row: 4; margin: 4px 0 0; }
+      body.phi-rotated .landing-card > .landing-note { grid-column: 1; }
       #local-storage-status:empty, #local-history-status:empty { display: none; }
-      .play-history-summary, .play-history-panel { flex: 0 0 100%; }
-      .play-history-summary, .play-history-entry p { margin: 0; }
-      .play-history-panel { padding-block: .5rem; border-top: 1px solid #64748b; }
+      .play-history-entry p { margin: 0; }
+      .play-history-panel { margin-top: .5rem; padding-block: .5rem; border-top: 1px solid #64748b; }
       .play-history-panel h4 { margin: 0 0 .5rem; }
       .play-history-entry { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .65rem; padding-block: .5rem; }
       .play-history-entry + .play-history-entry { border-top: 1px solid #64748b55; }
@@ -63,21 +72,6 @@
             <p class="landing-sub" style="margin-top:6px;font-size:13px;color:#94a3b8">现已收录所有官谱和Phira自制谱</p>
           </div>
 
-          <div id="import-progress" class="import-progress" style="display:none" aria-live="polite">
-            <div class="import-progress-meta">
-              <span id="import-progress-text">正在准备导入...</span>
-              <span class="import-progress-hint">请保持页面打开</span>
-            </div>
-            <div class="import-progress-track">
-              <div id="import-progress-fill" class="import-progress-fill" style="width:0%"></div>
-            </div>
-          </div>
-
-          <div class="landing-status">
-            <span class="status-dot" id="landing-status-dot"></span>
-            <strong id="msg-out">Initializing...</strong>
-          </div>
-
           <label class="landing-autoplay" title="关闭后需要手动击打音符">
             <input type="checkbox" id="landing-autoplay" checked />
             <span>自动播放 Autoplay</span>
@@ -99,6 +93,11 @@
             </button>
           </div>
 
+          <div class="landing-status">
+            <span class="status-dot" id="landing-status-dot"></span>
+            <strong id="msg-out">Initializing...</strong>
+          </div>
+          <p id="import-progress-text" class="action-status mem-hint" role="status"></p>
           <p class="landing-note" id="landing-note">未检测到已加载谱面。你可以打开资源管理下载/导入，或在设置中手动上传。</p>
         </div>
         <div class="landing-footer">
@@ -165,10 +164,10 @@
                           <label id="uploader-dir">上传文件夹</label>
                         </div>
                       </div>
+                      <span id="upload-feedback" class="action-status mem-hint" role="status"></span>
                       <input type="button" id="btn-rmg" value="资源管理" class="btn-inline" />
                       <input type="button" value="重置页面" onclick="location.reload(true)" class="btn-inline btn-inline-muted" />
                     </div>
-                    <p id="upload-feedback" class="mem-hint" role="status" hidden></p>
                     <div class="field-grid">
                       <label class="field"><span>谱面 Chart</span><select id="select-chart" style="width: 100%"></select></label>
                       <label class="field"><span>音乐 Music</span><select id="select-bgm" style="width: 100%"></select></label>
@@ -327,7 +326,6 @@
             <a id="nav-rmg" class="settings-tab">在线谱面</a>
             <a id="nav-ext" class="settings-tab">本地</a>
           </div>
-          <p id="resource-feedback" class="mem-hint" role="status" hidden></p>
           <div class="view-content settings-body">
             <div id="view-rmg" class="settings-pane">
               <div class="resource-embed-wrap">
@@ -358,6 +356,9 @@
                     <div class="field-row">
                       <button id="local-upload-file" class="btn-inline" type="button">导入文件</button>
                       <button id="local-upload-dir" class="btn-inline" type="button">导入文件夹</button>
+                      <span id="resource-feedback" class="action-status mem-hint" role="status"></span>
+                    </div>
+                    <div class="field-row">
                       <button id="export-play-json" class="btn-inline" type="button">导出游玩记录 JSON</button>
                       <button id="export-play-csv" class="btn-inline" type="button">导出游玩记录 CSV</button>
                       <button id="clear-play-history" class="btn-inline" type="button" disabled>清空游玩记录</button>
@@ -635,8 +636,8 @@
 
         if (btnRmg) btnRmg.addEventListener('click', updateMemHints);
         window.addEventListener('simphi-resources-changed', () => { updateMemHints(); refreshReady(); });
-        document.getElementById('local-upload-file').addEventListener('click', () => getSimphi()?.uploader.uploadFile());
-        document.getElementById('local-upload-dir').addEventListener('click', () => getSimphi()?.uploader.uploadDir());
+        document.getElementById('local-upload-file').addEventListener('click', () => getSimphi()?.uploader.uploadFile('resource-feedback'));
+        document.getElementById('local-upload-dir').addEventListener('click', () => getSimphi()?.uploader.uploadDir('resource-feedback'));
 
         function showTerms(force) {
           if (!termsModal) return;
@@ -715,7 +716,7 @@
           }
           if (landingDot) landingDot.classList.toggle('ready', ready && !parsing);
           if (landingNote) landingNote.textContent = parsing
-            ? '正在解析导入的谱面文件，请稍候…'
+            ? ''
             : (ready ? '谱面已就绪，可以开始。' : '未检测到已加载谱面。你可以打开资源管理下载/导入，或在设置中手动上传。');
         }
 
@@ -733,12 +734,6 @@
         }
         setInterval(refreshReady, 1000);
         refreshReady();
-
-        // Expose a small hook for import progress visibility
-        window.addEventListener('simphi-import-start', function(){
-          const p = document.getElementById('import-progress');
-          if (p) p.style.display = '';
-        });
 
         // Move engine-injected advanced controls (checkboxes appended to #view-cfg) into the Advanced section
         const viewCfg = document.getElementById('view-cfg');

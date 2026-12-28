@@ -197,7 +197,7 @@ export async function packageDigest(record) {
   if (files.length === 1) return sha256(await files[0].blob.arrayBuffer());
 }
 
-function notifySimulator(data) {
+function notifySimulator(data, onProgress) {
   const requestId = newChartKey();
   return new Promise((resolve, reject) => {
     let timer;
@@ -219,6 +219,7 @@ function notifySimulator(data) {
         if (reply.waiting) clearTimeout(timer);
         else resetTimer();
       }
+      if (reply.type === 'simphi-import-progress' && typeof reply.text === 'string') onProgress?.(reply.text);
       if (reply.type === 'simphi-import-result') finish(reply.ok ? null : new Error(reply.error || '无法导入谱面。'), reply);
     }
     window.addEventListener('message', receive);
@@ -247,14 +248,14 @@ function simulatorURL(params) {
   location.assign(url);
 }
 
-export async function useChartInSimulator(key, path, embedded) {
-  if (embedded) return notifySimulator({ key, path });
+export async function useChartInSimulator(key, path, embedded, onProgress) {
+  if (embedded) return notifySimulator({ key, path }, onProgress);
   simulatorURL({ importblob: key, ...(path ? { importchart: path } : {}) });
 }
 
-export async function sendChartToSimulator(blob, name, embedded, sources = []) {
+export async function sendChartToSimulator(blob, name, embedded, sources = [], onProgress) {
   if (!blob.size) throw new Error('谱面包为空。');
-  if (embedded) return notifySimulator({ blob, name, sources });
+  if (embedded) return notifySimulator({ blob, name, sources }, onProgress);
   const key = newChartKey();
   await transact(TRANSFERS, 'readwrite', tx => {
     const transfers = tx.objectStore(TRANSFERS);

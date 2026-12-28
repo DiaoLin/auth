@@ -158,22 +158,27 @@ export function createPlayHistoryView(render) {
     panel.remove();
   }
 
-  function decorate(row, chart, matches, id, orphan = false) {
+  function decorate(header, chart, matches, id, orphan = false) {
+    const row = header.parentElement;
+    const summary = document.createElement('span');
+    summary.className = 'play-history-summary chart-item-meta';
+    header.firstElementChild.after(summary);
     if (!matches.length) {
-      row.append(line('暂无游玩记录', 'play-history-summary chart-item-meta'));
+      summary.textContent = '暂无游玩记录';
       return;
     }
     const count = matches.reduce((total, item) => total + item.count, 0);
     const latest = matches.reduce((time, item) => Math.max(time, item.latest), 0);
-    let summary = `${count} 次游玩 · 最近 ${date(latest)}`;
+    const activity = `${count} 次游玩 · 最近 ${date(latest)}`;
+    summary.textContent = activity;
     if (!orphan) {
       let best;
       for (const item of matches) {
         if (sameChartVersion(chart, item.chart) && betterPlay(item.best, best)) best = item.best;
       }
-      summary += best ? ` · 最佳 ${grade(best)}（${versionLabel(chart)}）` : ' · 此版本暂无个人最佳';
+      const bestLabel = best ? `最佳 ${grade(best)}（${versionLabel(chart)}）` : '此版本暂无个人最佳';
+      summary.textContent = `${bestLabel} · ${activity}`;
     }
-    row.append(line(summary, 'play-history-summary chart-item-meta'));
     const revision = JSON.stringify(matches.map(({ key, count, latest }) => [key, count, latest]));
     const keys = matches.map(match => match.key);
     const control = button('游玩记录', () => {
@@ -187,7 +192,7 @@ export function createPlayHistoryView(render) {
     });
     control.setAttribute('aria-controls', panel.id);
     control.setAttribute('aria-expanded', String(opened?.id === id));
-    row.append(control);
+    header.append(control);
     if (opened?.id === id) {
       toggle = control;
       row.append(panel);
