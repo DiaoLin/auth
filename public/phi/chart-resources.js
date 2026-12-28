@@ -1,3 +1,5 @@
+import { chartFiles } from './chart-library.js';
+
 const ARCHIVE_NAME = /\.(zip|pez|psz)$/i;
 
 function isArchive(path, buffer) {
@@ -45,40 +47,58 @@ export function releaseUninstalled(entries) {
   }
 }
 
-export async function readResources(simphi, record, allowLoose) {
-  const raw = record.buffer || record.data || record;
-  const files = record.files || [{ path: record.name || 'chart.pez', blob: raw instanceof Blob ? raw : new Blob([raw]) }];
+export async function inspectResources(simphi, record) {
   const entries = [];
-  const invalid = [];
   let hasArchive = false;
-
-  async function read(file) {
-    const entry = await simphi.main.chartResources.readFile(file);
-    if (entry.type !== 'unknown') entries.push(entry);
-    else if (entry.data) invalid.push(file.pathname);
+  const readFile = simphi.main.chartResources.readFile;
+  async function inspect(file) {
+    const entry = await readFile(file, true);
+    if (entry.deferred || entry.type === 'unknown') entry.file = file;
+    entries.push(entry);
   }
 
+  for (const file of chartFiles(record)) {
+    const buffer = await file.blob.arrayBuffer();
+    if (isArchive(file.path, buffer)) {
+      hasArchive = true;
+      for (const item of await unpack(file.path, buffer)) await inspect(item);
+    } else {
+      await inspect({ pathname: file.path, buffer });
+    }
+  }
+  return { entries, hasArchive };
+}
+
+export async function decodeResources(simphi, inspection, allowLoose) {
+  const entries = [];
+  const invalid = [];
+  let incomplete = false;
   try {
-    for (const file of files) {
-      const buffer = await file.blob.arrayBuffer();
-      if (isArchive(file.path, buffer)) {
-        hasArchive = true;
-        for (const item of await unpack(file.path, buffer)) {
-          await read(item);
-          item.buffer = null;
-        }
+    for (const entry of inspection.entries) {
+      const decoded = entry.file ? await simphi.main.chartResources.readFile(entry.file) : entry;
+      if (decoded.type === 'unknown') {
+        if (decoded.data) invalid.push(entry.pathname);
+        if (entry.deferred) incomplete = true;
       } else {
-        await read({ pathname: file.path, buffer });
+        if (entry.deferred && decoded.type !== entry.type) {
+          incomplete = true;
+        }
+        entries.push(decoded);
       }
     }
-    if (!entries.some(entry => entry.type === 'chart') && (!allowLoose || hasArchive || !entries.length || invalid.length)) {
+    if (!entries.some(entry => entry.type === 'chart') && (!allowLoose || inspection.hasArchive || !entries.length || invalid.length)) {
       throw new Error(invalid.length ? `无法解析谱面：${invalid.join('、')}` : '没有找到可用的谱面。');
     }
-    return entries;
+    return { entries, incomplete };
   } catch (error) {
     releaseUninstalled(entries);
     throw error;
   }
+}
+
+export function fallbackAsset(chart, keys) {
+  const folder = path => path.slice(0, path.lastIndexOf('/') + 1);
+  return keys.find(key => folder(key) === folder(chart)) ?? (keys.length === 1 ? keys[0] : undefined);
 }
 
 function remapRows(rows, prefix) {
@@ -88,7 +108,7 @@ function remapRows(rows, prefix) {
     image: row.image == null ? row.image : prefix + row.image }));
 }
 
-export function installResources(simphi, entries, group) {
+export function installResources(simphi, entries, group, path) {
   const engine = simphi.main.chartResources;
   const prefix = group?.prefix || '';
   let index = 0;
@@ -115,11 +135,10 @@ export function installResources(simphi, entries, group) {
       const sounds = [...simphi.bgms.keys()].filter(key => key.startsWith(group.prefix));
       const images = [...simphi.bgs.keys()].filter(key => key.startsWith(group.prefix));
       for (const chart of keys) {
-        const folder = chart.slice(0, chart.lastIndexOf('/') + 1);
-        const findAsset = keys => keys.find(key => key.slice(0, key.lastIndexOf('/') + 1) === folder) ?? (keys.length === 1 ? keys[0] : undefined);
-        engine.chartInfo.unshift({ chart, music: findAsset(sounds), image: findAsset(images) });
+        engine.chartInfo.unshift({ chart, music: fallbackAsset(chart, sounds), image: fallbackAsset(chart, images) });
       }
-      selectChart(simphi, first);
+      const target = path ? group.prefix + path : null;
+      selectChart(simphi, keys.includes(target) ? target : first);
     }
   }
 }

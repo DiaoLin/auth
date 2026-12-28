@@ -17,7 +17,13 @@ Picture: {CHART_ID}.png
 Chart: {CHART_ID}.json
 Level: {LEVEL_STRING}
 Composer: {COMPOSER}
-Charter: {CHARTER}`.replace(/{CHART_ID}/g,r).replace("{SONG_NAME}",G.name).replace("{LEVEL_STRING}",p).replace("{COMPOSER}",G.composer).replace("{CHARTER}",s),[o,l,v]=await Promise.all([yt(y.url).then(D=>D.blob()),yt(a.url).then(D=>D.blob()),yt(u.url).then(D=>D.blob())]),E=B.chartFormatConversion==="rpe";let x=o;if(E){const D=JSON.parse(await o.text());x=JSON.stringify(he(D,{name:G.name,level:p,charter:s,composer:G.composer,song:`${r}.ogg`,background:`${r}.png`,id:r},{easingFitting:B.chartEasingFitting}))}const F=new Ot;F.file("info.txt",c),F.file(`${r}.json`,x),F.file(`${r}.png`,l),F.file(`${r}.ogg`,v);const O=new Date,M=String(O.getDate()).padStart(2,"0"),T=String(O.getMonth()+1).padStart(2,"0"),Z=O.getFullYear(),X=`${M}/${T}/${Z}`,b=`name: ${JSON.stringify(G.name)}
+Charter: {CHARTER}`.replace(/{CHART_ID}/g,r).replace("{SONG_NAME}",G.name).replace("{LEVEL_STRING}",p).replace("{COMPOSER}",G.composer).replace("{CHARTER}",s),[o,l,v]=await Promise.all([y,a,u].map(async file=>{
+  const response=await yt(file.url,{cache:"reload",signal:AbortSignal.timeout?.(90000)});
+  if(!response.ok)throw new Error(`下载 ${file.name} 失败（HTTP ${response.status}）。`);
+  const blob=await response.blob();
+  if(!blob.size)throw new Error(`下载的资源为空：${file.name}`);
+  return blob;
+})),E=B.chartFormatConversion==="rpe";let x=o;if(E){const D=JSON.parse(await o.text());x=JSON.stringify(he(D,{name:G.name,level:p,charter:s,composer:G.composer,song:`${r}.ogg`,background:`${r}.png`,id:r},{easingFitting:B.chartEasingFitting}))}const F=new Ot;F.file("info.txt",c),F.file(`${r}.json`,x),F.file(`${r}.png`,l),F.file(`${r}.ogg`,v);const O=new Date,M=String(O.getDate()).padStart(2,"0"),T=String(O.getMonth()+1).padStart(2,"0"),Z=O.getFullYear(),X=`${M}/${T}/${Z}`,b=`name: ${JSON.stringify(G.name)}
 difficulty: ${w}
 level: ${JSON.stringify(p)}
 charter: ${JSON.stringify(s)}

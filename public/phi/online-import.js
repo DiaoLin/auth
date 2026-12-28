@@ -1,0 +1,94 @@
+import { findCharts, listCharts, packageDigest, readCompleteChart, sourceKey, titleKey, updateChartMetadata } from './chart-library.js';
+import { showPhiDialog } from './dialog.js';
+
+export function packageVersion(checksum) {
+  if (typeof checksum === 'string' && /^[a-f\d]{64}$/i.test(checksum)) {
+    return { kind: 'package-sha256', value: checksum.toLowerCase() };
+  }
+}
+
+function compareVersions(current, saved) {
+  if (!current || current.kind !== saved?.kind) return 'unknown';
+  return current.value === saved.value ? 'same' : 'different';
+}
+
+async function findChecksumMatches(checksum) {
+  const indexed = await findCharts('digest', checksum);
+  if (indexed.length) return indexed;
+  // A standalone downloader may be the first page opened after an upgrade. A trusted package
+  // checksum can match old bytes without opening an archive or decoding any of its resources.
+  for (const item of await listCharts()) {
+    if (item.indexed || Object.hasOwn(item, 'digest')) continue;
+    const record = await readCompleteChart(item);
+    if (!record) continue;
+    const digest = await packageDigest(record);
+    await updateChartMetadata(item.key, { digest });
+    if (digest === checksum) return [{ ...item, digest }];
+  }
+  return [];
+}
+
+export async function chooseLocal({ title, message, matches, continueLabel, defaultLocal = true }) {
+  const choices = matches.map(({ metadata, path }, index) => {
+    if (matches.length === 1) return [String(index), '使用本地副本'];
+    const label = `${metadata.name}${path ? ` · ${path}` : ''}`;
+    return [String(index), `使用本地副本 ${index + 1}：${label}`];
+  });
+  choices.push(['continue', continueLabel]);
+  const choice = await showPhiDialog({ title, message, choices, defaultChoice: defaultLocal && matches.length ? '0' : 'continue' });
+  if (choice === null) return { action: 'cancel' };
+  if (choice === 'continue') return { action: 'continue' };
+  const { metadata, path } = matches[Number(choice)];
+  return { action: 'local', key: metadata.key, path };
+}
+
+export async function checkOnlineImport(source = {}) {
+  const identity = source.id == null || !source.provider ? null : sourceKey(source);
+  const title = titleKey(source);
+  const checksum = source.version?.kind === 'package-sha256' ? source.version.value : null;
+  if (!identity && !title && !checksum) {
+    // No comparable metadata; check that the local index is available before downloading.
+    await findCharts('sourceKeys', '');
+    return { action: 'continue' };
+  }
+  const [identified, exact, weak] = await Promise.all([
+    identity ? findCharts('sourceKeys', identity) : [],
+    checksum ? findChecksumMatches(checksum) : [],
+    title ? findCharts('titles', title) : [],
+  ]);
+  const matches = [];
+  const seen = new Set();
+  for (const metadata of [...exact, ...identified, ...weak]) {
+    if (seen.has(metadata.key)) continue;
+    seen.add(metadata.key);
+    const guaranteedBytes = checksum && metadata.digest === checksum;
+    if (metadata.incomplete || (metadata.indexed && !metadata.charts?.length) ||
+        (!guaranteedBytes && !metadata.charts?.length) || !await readCompleteChart(metadata)) continue;
+    const links = metadata.sources?.filter(saved => identity && sourceKey(saved) === identity) || [];
+    const same = links.find(saved => compareVersions(source.version, saved.version) === 'same');
+    const link = same || links.at(-1);
+    const weakMatch = [...(metadata.charts || []), ...(metadata.sources || [])].find(chart => titleKey(chart) === title);
+    const path = (link || weakMatch)?.path || metadata.charts?.[0]?.path;
+    const version = guaranteedBytes ? 'same'
+      : link ? compareVersions(source.version, link.version) : 'weak';
+    matches.push({ metadata, path, version });
+  }
+  const same = matches.filter(match => match.version === 'same');
+  if (same.length) return chooseLocal({ title: '本地已有同版本',
+    message: `本地已有可用的同版本谱面包：${same.map(match => match.metadata.name).join('、')}。`,
+    matches: same, continueLabel: '重新下载' });
+  const identifiedMatches = matches.filter(match => match.version !== 'weak');
+  if (identifiedMatches.length) {
+    const unknown = identifiedMatches.some(match => match.version === 'unknown');
+    const different = identifiedMatches.some(match => match.version === 'different');
+    const packages = identifiedMatches.map(({ metadata, version }, index) =>
+      `${index + 1}. ${metadata.name}（${version === 'unknown' ? '版本未知' : '与线上版本不同'}）`);
+    return chooseLocal({ title: unknown && different ? '本地有多个谱面版本' : unknown ? '无法确认谱面版本' : '线上与本地版本不同',
+      message: `找到了同一来源的本地谱面：\n${packages.join('\n')}`,
+      matches: identifiedMatches, continueLabel: '下载线上版本' });
+  }
+  if (matches.length) return chooseLocal({ title: '可能重复',
+    message: `曲名与难度相近，无法确认内容相同。\n本地谱面包：${matches.map(match => match.metadata.name).join('、')}。`,
+    matches, continueLabel: '下载线上版本', defaultLocal: false });
+  return { action: 'continue' };
+}

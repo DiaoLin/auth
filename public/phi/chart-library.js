@@ -1,30 +1,69 @@
 const DB_NAME = 'phi-import-bridge';
 const FILES = 'blobs';
 const LIBRARY = 'library';
+const TRANSFERS = 'transfers';
+
+export function chartFiles(record) {
+  const raw = record?.buffer ?? record?.data ?? record;
+  if (Array.isArray(record?.files)) return record.files;
+  if (raw instanceof Blob || raw instanceof ArrayBuffer || ArrayBuffer.isView(raw)) {
+    return [{ path: record.name || 'chart.pez', blob: raw instanceof Blob ? raw : new Blob([raw]) }];
+  }
+  return [];
+}
 
 function describe(record, key) {
-  const data = record?.buffer || record?.data || record;
-  const size = Array.isArray(record?.files)
-    ? record.files.reduce((total, file) => total + (file?.blob?.size || 0), 0)
-    : data?.byteLength ?? data?.size ?? 0;
+  const size = chartFiles(record).reduce((total, file) => total + (file?.blob?.size || 0), 0);
   return { key, name: String(record?.name || key), size };
+}
+
+export function sourceKey({ provider, id }) {
+  return JSON.stringify([provider, String(id)]);
+}
+
+export function titleKey({ name, level }) {
+  const normalize = text => String(text ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+  const title = normalize(name);
+  const difficulty = normalize(level);
+  if (title && difficulty && difficulty !== '-') {
+    return JSON.stringify([title, difficulty.match(/^(ez|hd|in|at|sp|legacy)\b/)?.[0] || difficulty]);
+  }
+}
+
+function addMetadata(metadata, { sources = [], ...fingerprints }) {
+  const allSources = new Map();
+  for (const source of [...(metadata.sources || []), ...sources]) {
+    const key = JSON.stringify([sourceKey(source), source.version, source.path]);
+    allSources.set(key, source);
+  }
+  Object.assign(metadata, fingerprints, { sources: [...allSources.values()] });
+  metadata.sourceKeys = [...new Set(metadata.sources.map(sourceKey))];
+  metadata.titles = [...new Set([...(metadata.charts || []), ...metadata.sources].map(titleKey).filter(Boolean))];
+  metadata.chartShapes = [...new Set((metadata.charts || []).map(chart => chart.shape))];
+  return metadata;
 }
 
 function openLibrary() {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 2);
+    const request = indexedDB.open(DB_NAME, 3);
     let blocked = false;
     request.onupgradeneeded = () => {
       const db = request.result;
       const files = db.objectStoreNames.contains(FILES)
         ? request.transaction.objectStore(FILES) : db.createObjectStore(FILES);
-      const library = db.createObjectStore(LIBRARY, { keyPath: 'key' });
-      files.openCursor().onsuccess = (event) => {
-        const cursor = event.target.result;
-        if (!cursor) return;
-        library.put(describe(cursor.value, cursor.primaryKey));
-        cursor.continue();
-      };
+      let library = request.transaction.objectStoreNames.contains(LIBRARY) && request.transaction.objectStore(LIBRARY);
+      if (!library) {
+        library = db.createObjectStore(LIBRARY, { keyPath: 'key' });
+        files.openCursor().onsuccess = (event) => {
+          const cursor = event.target.result;
+          if (!cursor) return;
+          library.put(describe(cursor.value, cursor.primaryKey));
+          cursor.continue();
+        };
+      }
+      for (const index of ['sourceKeys', 'titles', 'chartShapes']) library.createIndex(index, index, { multiEntry: true });
+      for (const index of ['digest', 'content']) library.createIndex(index, index);
+      db.createObjectStore(TRANSFERS).createIndex('expires', 'expires');
     };
     request.onsuccess = () => {
       const db = request.result;
@@ -66,15 +105,71 @@ export function listCharts() {
   return transact(LIBRARY, 'readonly', tx => tx.objectStore(LIBRARY).getAll());
 }
 
+export function findCharts(index, value) {
+  return transact(LIBRARY, 'readonly', tx => tx.objectStore(LIBRARY).index(index).getAll(value));
+}
+
 export function readChart(key) {
   return transact(FILES, 'readonly', tx => tx.objectStore(FILES).get(key));
 }
 
-export function saveChart(key, record) {
+function complete(record, metadata) {
+  const files = chartFiles(record);
+  return files.every(file => typeof file?.path === 'string' && file.blob instanceof Blob) &&
+    metadata.size > 0 && describe(record, metadata.key).size === metadata.size;
+}
+
+export async function readCompleteChart(metadata) {
+  const record = await readChart(metadata.key);
+  return complete(record, metadata) ? record : null;
+}
+
+export function saveChart(key, record, metadata = {}) {
   return transact([FILES, LIBRARY], 'readwrite', tx => {
     tx.objectStore(FILES).put(record, key);
-    tx.objectStore(LIBRARY).put(describe(record, key));
+    tx.objectStore(LIBRARY).put(addMetadata(describe(record, key), metadata));
   });
+}
+
+export function updateChartMetadata(key, metadata) {
+  return transact(LIBRARY, 'readwrite', tx => {
+    const store = tx.objectStore(LIBRARY);
+    const request = store.get(key);
+    request.onsuccess = () => {
+      if (request.result) store.put(addMetadata(request.result, metadata));
+    };
+  });
+}
+
+// Recheck duplicates in the write transaction: another tab may have saved one during decoding.
+export async function saveNewChart(key, record, fingerprints) {
+  let duplicate;
+  await transact([FILES, LIBRARY], 'readwrite', tx => {
+    const blobs = tx.objectStore(FILES);
+    const library = tx.objectStore(LIBRARY);
+    const indexes = ['digest', 'content'].filter(index => fingerprints[index]);
+    function check(index) {
+      if (index === indexes.length) {
+        blobs.add(record, key);
+        library.add(addMetadata(describe(record, key), fingerprints));
+        return;
+      }
+      const field = indexes[index];
+      const request = library.index(field).openCursor(fingerprints[field]);
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) return check(index + 1);
+        const metadata = cursor.value;
+        const read = blobs.get(metadata.key);
+        read.onsuccess = () => {
+          if (complete(read.result, metadata)) duplicate = { metadata, record: read.result };
+          else cursor.continue();
+        };
+      };
+    }
+    check(0);
+  });
+  return duplicate;
 }
 
 export function deleteChart(key) {
@@ -88,37 +183,86 @@ export function newChartKey() {
   return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-export async function sendChartToSimulator(blob, name, embedded) {
-  const buffer = await blob.arrayBuffer();
-  if (!buffer.byteLength) throw new Error('谱面包为空。');
-  const digest = globalThis.crypto?.subtle && await crypto.subtle.digest('SHA-256', buffer);
-  const key = digest ? `chart-${Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')}` : newChartKey();
-  if (!embedded) {
-    await saveChart(key, { name, files: [{ path: name, blob }] });
-    location.href = '../index.html?importblob=' + encodeURIComponent(key);
-    return;
-  }
+export async function sha256(bytes) {
+  if (!globalThis.crypto?.subtle) return;
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
 
+export async function packageDigest(record) {
+  const files = chartFiles(record);
+  if (files.length === 1) return sha256(await files[0].blob.arrayBuffer());
+}
+
+function notifySimulator(data) {
   const requestId = newChartKey();
-  await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => finish(new Error('模拟器未确认导入，请检查资源管理。')), 150000);
-    function finish(error) {
+  return new Promise((resolve, reject) => {
+    let timer;
+    function resetTimer() {
+      clearTimeout(timer);
+      timer = setTimeout(() => finish(new Error('模拟器未确认导入，请检查资源管理。')), 150000);
+    }
+    function finish(error, result) {
       clearTimeout(timer);
       window.removeEventListener('message', receive);
       if (error) reject(error);
-      else resolve();
+      else resolve(result);
     }
     function receive(event) {
       if (event.source !== window.parent || event.origin !== location.origin) return;
       const reply = event.data;
-      if (reply?.type !== 'simphi-import-result' || reply.requestId !== requestId) return;
-      finish(reply.ok ? null : new Error(reply.error || '无法导入谱面。'));
+      if (reply?.requestId !== requestId) return;
+      if (reply.type === 'simphi-import-decision') {
+        if (reply.waiting) clearTimeout(timer);
+        else resetTimer();
+      }
+      if (reply.type === 'simphi-import-result') finish(reply.ok ? null : new Error(reply.error || '无法导入谱面。'), reply);
     }
     window.addEventListener('message', receive);
     try {
-      window.parent.postMessage({ type: 'simphi-import', requestId, key, name, buffer }, location.origin, [buffer]);
+      resetTimer();
+      window.parent.postMessage({ type: 'simphi-import', requestId, ...data }, location.origin);
     } catch (error) {
       finish(error);
     }
   });
+}
+
+export async function takeChartTransfer(key) {
+  const item = await transact(TRANSFERS, 'readwrite', tx => {
+    const store = tx.objectStore(TRANSFERS);
+    const request = store.get(key);
+    store.delete(key);
+    return request;
+  });
+  if (item?.expires > Date.now()) return item;
+}
+
+function simulatorURL(params) {
+  const url = new URL('./index.html', import.meta.url);
+  url.search = new URLSearchParams(params);
+  location.assign(url);
+}
+
+export async function useChartInSimulator(key, path, embedded) {
+  if (embedded) return notifySimulator({ key, path });
+  simulatorURL({ importblob: key, ...(path ? { importchart: path } : {}) });
+}
+
+export async function sendChartToSimulator(blob, name, embedded, sources = []) {
+  if (!blob.size) throw new Error('谱面包为空。');
+  if (embedded) return notifySimulator({ blob, name, sources });
+  const key = newChartKey();
+  await transact(TRANSFERS, 'readwrite', tx => {
+    const transfers = tx.objectStore(TRANSFERS);
+    const now = Date.now();
+    transfers.index('expires').openCursor(IDBKeyRange.upperBound(now)).onsuccess = event => {
+      const cursor = event.target.result;
+      if (!cursor) return;
+      cursor.delete();
+      cursor.continue();
+    };
+    transfers.add({ name, blob, sources, expires: now + 600000 }, key);
+  });
+  simulatorURL({ importblob: key });
 }

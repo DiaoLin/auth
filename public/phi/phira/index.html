@@ -150,7 +150,11 @@
     </div>
   </div>
 
-  <script>
+  <script type="module">
+    import { sendChartToSimulator, useChartInSimulator } from '../chart-library.js';
+    import { checkOnlineImport, packageVersion } from '../online-import.js';
+    import { phiNotice } from '../dialog.js';
+
     (() => {
       'use strict';
       const API_BASE = 'https://phira.5wyxi.com';
@@ -178,11 +182,14 @@
         items: [],
         selectedId: null,
         selected: null,
+        detailLoading: false,
         loading: false,
+        busy: false,
         search: '',
         category: 'all',
         order: 'updated',
         reqSeq: 0,
+        detailSeq: 0,
       };
 
       function esc(s) {
@@ -299,12 +306,16 @@
         pageNumEl.textContent = state.page + ' / ' + tp;
       }
       async function selectItem(id) {
+        if (state.busy) return;
+        const seq = ++state.detailSeq;
         state.selectedId = id;
+        state.detailLoading = true;
         // update active row
         listEl.querySelectorAll('.row').forEach(r => {
           r.classList.toggle('active', r.dataset.id === String(id));
         });
         const local = state.items.find(x => x.id === id);
+        state.selected = local || null;
         if (local) {
           state.selected = local;
           renderDetail(local);
@@ -312,14 +323,16 @@
         // fetch fresh detail (also ensures we have latest file url)
         detailMetaEl.textContent = '加载中...';
         try {
-          const res = await fetch(API_BASE + '/chart/' + encodeURIComponent(id), { headers: { 'Accept': 'application/json' } });
+          const res = await fetch(API_BASE + '/chart/' + encodeURIComponent(id), {
+            headers: { 'Accept': 'application/json' }, cache: 'no-cache', signal: AbortSignal.timeout?.(30000),
+          });
           if (!res.ok) throw new Error('HTTP ' + res.status);
           const data = await res.json();
-          if (state.selectedId !== id) return;
-          state.selected = data;
-          renderDetail(data);
+          if (seq !== state.detailSeq) return;
+          state.selected = { ...data, id };
+          renderDetail(state.selected);
         } catch (e) {
-          if (state.selectedId !== id) return;
+          if (seq !== state.detailSeq) return;
           // If we already rendered local, keep it but show warning
           if (!state.selected) {
             detailEl.className = 'detail';
@@ -327,6 +340,11 @@
           }
           detailMetaEl.textContent = '详情加载失败（显示列表信息）';
           console.error(e);
+        } finally {
+          if (seq === state.detailSeq) {
+            state.detailLoading = false;
+            setBusy(state.busy);
+          }
         }
       }
 
@@ -370,13 +388,14 @@
             + '<button id="import-btn" class="btn btn-primary" type="button">导入到模拟器</button>'
             + '<button id="download-btn" class="btn" type="button">下载谱面文件</button>'
           + '</div>'
-          + '<div class="status-line" id="action-status"></div>'
+           + '<div class="status-line" id="action-status" role="status"></div>'
           + '<div style="margin-top:10px"><span class="small-link">谱面ID: ' + esc(item.id) + (item.file ? ' · <a href="' + esc(item.file) + '" target="_blank" rel="noopener noreferrer">文件链接</a>' : '') + '</span></div>';
 
         const importBtn = document.getElementById('import-btn');
         const downloadBtn = document.getElementById('download-btn');
         if (importBtn) importBtn.addEventListener('click', () => importChart(item));
         if (downloadBtn) downloadBtn.addEventListener('click', () => downloadChart(item));
+        setBusy(state.busy);
 
         const coverImg = document.getElementById('detail-cover');
         if (coverImg) {
@@ -398,10 +417,11 @@
       }
 
       function setBusy(busy) {
+        state.busy = busy;
         const importBtn = document.getElementById('import-btn');
         const downloadBtn = document.getElementById('download-btn');
-        if (importBtn) { importBtn.disabled = busy; importBtn.textContent = busy ? '处理中...' : '导入到模拟器'; }
-        if (downloadBtn) downloadBtn.disabled = busy;
+        if (importBtn) { importBtn.disabled = busy || state.detailLoading; importBtn.textContent = busy ? '处理中...' : '导入到模拟器'; }
+        if (downloadBtn) downloadBtn.disabled = busy || state.detailLoading;
       }
 
       function sanitizeFilename(name) {
@@ -417,7 +437,7 @@
         // Prefer same-origin proxy (avoids browser CORS issues on phira-cdn redirects).
         try {
           const proxyUrl = '/api/phira/file?url=' + encodeURIComponent(fileUrl);
-          const res = await fetch(proxyUrl, { credentials: 'same-origin' });
+          const res = await fetch(proxyUrl, { credentials: 'same-origin', cache: 'reload', signal: AbortSignal.timeout?.(90000) });
           if (!res.ok) {
             let detail = '';
             try {
@@ -436,7 +456,7 @@
 
         // Fallback: direct fetch (works if CORS is available).
         try {
-          const res = await fetch(fileUrl, { mode: 'cors' });
+          const res = await fetch(fileUrl, { mode: 'cors', cache: 'reload', signal: AbortSignal.timeout?.(90000) });
           if (!res.ok) throw new Error('直连下载失败 (HTTP ' + res.status + ')');
           const blob = await res.blob();
           if (!blob || !blob.size) throw new Error('直连下载到的文件为空');
@@ -460,6 +480,7 @@
       }
 
       async function downloadChart(item) {
+        if (state.busy) return;
         try {
           setBusy(true);
           setStatus('正在下载谱面文件...', '');
@@ -470,26 +491,42 @@
         } catch (e) {
           console.error(e);
           setStatus('下载失败：' + (e && e.message || e), 'err');
-          alert('下载失败：' + (e && e.message || e));
+          void phiNotice('下载失败', e.message || String(e));
         } finally {
           setBusy(false);
         }
       }
       async function importChart(item) {
+        if (state.busy) return;
         try {
           setBusy(true);
-          setStatus('正在下载谱面文件...', '');
-          const blob = await fetchChartBlob(item);
-          const filename = sanitizeFilename(item.name) + '.pez';
-          setStatus('正在导入到模拟器...', '');
-          const { sendChartToSimulator } = await import('../chart-library.js');
+          setStatus('正在检查本地谱面库…');
+          // Display timestamps and the mutable CDN URL cannot establish a package version.
+          const source = { provider: 'phira', id: item.id, name: item.name, level: item.level,
+            version: globalThis.crypto?.subtle ? packageVersion(item.fileSha256) : undefined };
+          const decision = await checkOnlineImport(source);
+          if (decision.action === 'cancel') {
+            setStatus('已取消导入。');
+            return;
+          }
           const embedded = window.parent !== window;
-          await sendChartToSimulator(blob, filename, embedded);
-          setStatus(embedded ? '已导入到模拟器：' + filename : '正在跳转到模拟器...', 'ok');
+          let result;
+          const filename = sanitizeFilename(item.name) + '.pez';
+          if (decision.action === 'local') {
+            setStatus('正在使用本地副本…');
+            result = await useChartInSimulator(decision.key, decision.path, embedded);
+          } else {
+            setStatus('正在下载谱面文件…');
+            const blob = await fetchChartBlob(item);
+            setStatus('正在导入到模拟器…');
+            result = await sendChartToSimulator(blob, filename, embedded, [source]);
+          }
+          setStatus(result?.cancelled ? '已取消导入。' : !embedded ? '正在跳转到模拟器…'
+            : result.reused ? '已使用本地副本：' + result.name : '已导入到模拟器：' + filename, 'ok');
         } catch (e) {
           console.error(e);
           setStatus('导入失败：' + (e && e.message || e), 'err');
-          alert('导入失败：' + (e && e.message || e));
+          void phiNotice('导入失败', e.message || String(e));
         } finally {
           setBusy(false);
         }

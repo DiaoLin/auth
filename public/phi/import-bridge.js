@@ -1,5 +1,8 @@
-import { deleteChart, listCharts, newChartKey, readChart, saveChart } from './chart-library.js';
-import { chartKeys, installResources, readResources, releaseUninstalled, selectChart, unloadResources } from './chart-resources.js';
+import { deleteChart, findCharts, listCharts, newChartKey, packageDigest, readChart, readCompleteChart, saveNewChart, takeChartTransfer, titleKey, updateChartMetadata } from './chart-library.js';
+import { chartKeys, decodeResources, inspectResources, installResources, releaseUninstalled, selectChart, unloadResources } from './chart-resources.js';
+import { fingerprintCharts } from './chart-fingerprint.js';
+import { checkOnlineImport, chooseLocal } from './online-import.js';
+import { phiNotice, showPhiDialog } from './dialog.js';
 
 const list = document.getElementById('local-chart-list');
 const storageStatus = document.getElementById('local-storage-status');
@@ -7,6 +10,7 @@ const groups = new Map();
 let saved = [];
 let pending = false;
 let refreshVersion = 0;
+const initialIndex = listCharts().then(backfill).catch(error => console.warn('无法读取谱面索引：', error));
 
 function feedback(text, percent, error = false) {
   const progress = document.getElementById('import-progress');
@@ -59,29 +63,38 @@ async function run(action, task, source) {
     pending = window.__simphiImportParsing = false;
   }
 
-  const message = result.error ?? `${action}完成。`;
-  feedback(message, result.ok ? 100 : 0, !result.ok);
+  const message = result.error ?? (detail?.cancelled ? `${action}已取消。`
+    : detail?.reused ? `${action}完成：已使用本地副本。` : `${action}完成。`);
+  feedback(message, result.ok && !detail?.cancelled ? 100 : 0, !result.ok);
   const engine = window.__simphi?.main;
   if (engine?.chartResources.ready) engine.sendText(message);
   signal('resources-changed');
   render();
   void refresh();
   if (source) {
-    if (result.ok) signal('import-done', { source, ...detail });
-    else signal('import-error', { source, message });
+    if (result.ok && !detail?.cancelled) signal('import-done', { source, ...detail });
+    if (!result.ok) signal('import-error', { source, message });
   }
-  return result;
+  return { ...result, ...detail };
 }
 
-async function loadRecord({ key, record, persist = false, allowLoose = false }) {
+async function loadRecord({ key, record, path, decoded }) {
   if (!record) throw new Error('找不到该谱面包，可能已在其他页面删除。');
   const simphi = await getEngine();
   const existing = groups.get(key);
   if (existing) {
-    selectChart(simphi, chartKeys(simphi, existing)[0]);
+    const keys = chartKeys(simphi, existing);
+    const target = path ? existing.prefix + path : null;
+    if (keys.includes(target) || !keys.includes(simphi.selectchart.value)) {
+      const selected = keys.includes(target) ? target : keys[0];
+      if (selected !== simphi.selectchart.value) {
+        await simphi.main.chartResources.stop();
+        selectChart(simphi, selected);
+      }
+    }
     return { name: existing.name };
   }
-  const entries = await readResources(simphi, record, allowLoose);
+  const { entries } = decoded ?? await decodeResources(simphi, await inspectResources(simphi, record));
   const name = record.name || String(key);
   const group = entries.some(entry => entry.type === 'chart') ? { key, name, prefix: `@pack/${newChartKey()}/` } : null;
   try {
@@ -90,17 +103,126 @@ async function loadRecord({ key, record, persist = false, allowLoose = false }) 
     releaseUninstalled(entries);
     throw error;
   }
-  installResources(simphi, entries, group);
-  if (group) {
-    try {
-      if (persist) await saveChart(key, record);
-    } catch (error) {
-      unloadResources(simphi, group);
-      throw error;
-    }
-    groups.set(key, group);
-  }
+  installResources(simphi, entries, group, path);
+  if (group) groups.set(key, group);
   return { name };
+}
+
+function sourceLinks(sources, charts, localCharts = charts) {
+  return sources.flatMap(source => {
+    if (!source?.provider || source.id == null) return [];
+    const title = titleKey(source);
+    const chart = source.path ? charts.find(chart => chart.path === source.path)
+      : charts.find(chart => title && titleKey(chart) === title) || charts[0];
+    if (!chart) return [];
+    const local = localCharts.find(item => item.path === chart.path && item.signature === chart.signature)
+      || localCharts.find(item => chart.signature && item.signature === chart.signature);
+    const { provider, id, version, name, level } = source;
+    return local ? [{ provider, id, version, name, level, path: local.path }] : [];
+  });
+}
+
+async function reusePackage({ metadata, record }, sources, charts = metadata.charts || []) {
+  const links = sourceLinks(sources, charts, metadata.charts || charts);
+  const result = await loadRecord({ key: metadata.key, record, path: links[0]?.path || metadata.charts?.[0]?.path });
+  if (links.length) await updateChartMetadata(metadata.key, { sources: links });
+  return { ...result, reused: true };
+}
+
+async function findPackage(index, value) {
+  if (!value) return;
+  for (const metadata of await findCharts(index, value)) {
+    const record = await readCompleteChart(metadata);
+    if (record) return { metadata, record };
+  }
+}
+
+async function checkContent(fingerprints, onDecision) {
+  const shapes = fingerprints.charts.map(chart => chart.shape).sort();
+  if (!shapes.length || !shapes[0]) return { action: 'continue' };
+  const matches = new Map();
+  for (const shape of new Set(shapes)) {
+    for (const metadata of await findCharts('chartShapes', shape)) matches.set(metadata.key, metadata);
+  }
+  const differentResources = [];
+  let partial = false;
+  for (const metadata of matches.values()) {
+    if (!await readCompleteChart(metadata)) continue;
+    const localShapes = metadata.charts.map(chart => chart.shape).sort();
+    if (shapes.length === localShapes.length && shapes.every((shape, index) => shape === localShapes[index])) {
+      const path = metadata.charts.find(chart => chart.shape === fingerprints.charts[0].shape)?.path;
+      differentResources.push({ metadata, path });
+    } else {
+      partial = true;
+    }
+  }
+  if (differentResources.length || partial) onDecision?.(true);
+  if (differentResources.length) return chooseLocal({ title: '资源不同',
+    message: `谱面内容相同，但音频、背景、特效或其他资源不同。${partial ? '\n其他本地谱面包也有部分重复。' : ''}`,
+    matches: differentResources, continueLabel: '保留为另一版本' });
+  if (partial) return chooseLocal({ title: '部分谱面重复',
+    message: '仅部分谱面与本地谱面包重复。继续导入会保留整个谱面包。',
+    matches: [], continueLabel: '继续导入' });
+  return { action: 'continue' };
+}
+
+async function loadLocal(key, path) {
+  const result = await loadRecord({ key, record: await readChart(key), path });
+  return { ...result, reused: true };
+}
+
+async function importRecord(record, { sources = [], allowLoose = false, onDecision } = {}) {
+  const simphi = await getEngine();
+  feedback('正在检查谱面包是否重复…', 30);
+  const digest = await packageDigest(record);
+  for (const { version } of sources) {
+    if (version?.kind === 'package-sha256' && digest !== version.value) throw new Error('谱面包的 SHA-256 与线上校验值不一致。');
+  }
+  const exact = await findPackage('digest', digest);
+  if (exact) return reusePackage(exact, sources);
+  const inspection = await inspectResources(simphi, record);
+  const metadata = await fingerprintCharts(inspection, digest);
+  // Only the first import during migration may need to wait for the one-time old-library scan.
+  await initialIndex;
+  const migrated = await findPackage('digest', digest);
+  if (migrated) return reusePackage(migrated, sources);
+  const equivalent = await findPackage('content', metadata.content);
+  if (equivalent) return reusePackage(equivalent, sources, metadata.charts);
+  if (!allowLoose) {
+    let decision;
+    try {
+      decision = await checkContent(metadata, onDecision);
+    } finally {
+      onDecision?.(false);
+    }
+    if (decision.action === 'cancel') return { cancelled: true };
+    if (decision.action === 'local') return loadLocal(decision.key, decision.path);
+  }
+
+  feedback('正在加载谱面与资源…', 65);
+  const decoded = await decodeResources(simphi, inspection, allowLoose);
+  const key = newChartKey();
+  if (!metadata.charts.length) return loadRecord({ key, record, decoded });
+  metadata.sources = sourceLinks(sources, metadata.charts);
+  const path = metadata.sources[0]?.path || sources[0]?.path;
+  metadata.incomplete ||= decoded.incomplete;
+  let duplicate;
+  try {
+    duplicate = await saveNewChart(key, record, metadata);
+  } catch (error) {
+    releaseUninstalled(decoded.entries);
+    throw error;
+  }
+  if (duplicate) {
+    releaseUninstalled(decoded.entries);
+    return reusePackage(duplicate, sources, metadata.charts);
+  }
+  try {
+    return await loadRecord({ key, record, path, decoded });
+  } catch (error) {
+    await deleteChart(key);
+    throw error;
+  }
 }
 
 async function removeLoaded(key, looseChart) {
@@ -157,8 +279,11 @@ function render() {
     } else {
       row.append(button('加载', () => run('加载', async () => loadRecord({ key, record: await readChart(key) }), 'library')));
     }
-    row.append(button('删除', () => {
-      if (!confirm(`彻底删除“${name}”？这会卸载谱面并删除浏览器里保存的谱面包。`)) return;
+    row.append(button('删除', async () => {
+      const choice = await showPhiDialog({ title: '彻底删除谱面包',
+        message: `彻底删除“${name}”？这会卸载谱面并删除浏览器里保存的谱面包。`,
+        choices: [['delete', '彻底删除']] });
+      if (choice !== 'delete') return;
       void run('删除', async () => {
         await removeLoaded(key);
         await deleteChart(key);
@@ -199,11 +324,89 @@ async function refresh() {
   render();
 }
 
+async function backfill(records) {
+  const missing = records.filter(record => !record.indexed);
+  const schedule = window.requestIdleCallback
+    ? callback => window.requestIdleCallback(callback, { timeout: 500 }) : callback => setTimeout(callback, 0);
+  for (const item of missing) {
+    await new Promise(schedule);
+    try {
+      const record = await readCompleteChart(item);
+      if (!record) continue;
+      const digest = item.digest || await packageDigest(record);
+      let metadata = { indexed: true, digest };
+      try {
+        const engine = await getEngine();
+        metadata = await fingerprintCharts(await inspectResources(engine, record), digest);
+      } catch (error) {
+        console.warn(`无法为“${item.name}”建立谱面内容索引：`, error);
+      }
+      await updateChartMetadata(item.key, metadata);
+    } catch (error) {
+      console.warn('无法补建本地谱面索引：', error);
+    }
+  }
+}
+
+async function showImportError(result) {
+  if (!result.ok) await phiNotice('导入失败', result.error);
+  return result;
+}
+
+// Plugins let the user decide about already-known charts before requesting any package resources.
+export async function importOnlineFiles(getSources, fetchRecord) {
+  const result = await run('导入', async () => {
+    feedback('正在读取线上谱面信息…', 18);
+    const sources = await getSources();
+    if (!sources.length) throw new Error('没有找到可用的线上谱面。');
+    feedback('正在检查本地谱面库…', 20);
+    const downloads = [];
+    const local = [];
+    for (const source of sources) {
+      const decision = await checkOnlineImport(source);
+      if (decision.action === 'cancel') return { cancelled: true };
+      if (decision.action === 'local') local.push(decision);
+      else downloads.push(source);
+    }
+    let imported;
+    let selected;
+    if (downloads.length) {
+      feedback('正在下载谱面文件…', 25);
+      imported = await importRecord(await fetchRecord(downloads), { sources: downloads });
+      if (imported.cancelled) return imported;
+      selected = (await getEngine()).selectchart.value;
+    }
+    for (const decision of local) {
+      const loaded = await loadLocal(decision.key, decision.path);
+      imported ??= loaded;
+      selected ??= (await getEngine()).selectchart.value;
+    }
+    if (local.length) selectChart(await getEngine(), selected);
+    return imported;
+  }, 'plugin');
+  return showImportError(result);
+}
+
+export async function fetchImportBlob(url) {
+  const response = await fetch(url, { cache: 'reload', signal: AbortSignal.timeout?.(90000) });
+  if (!response.ok) throw new Error(`下载 ${url} 失败（HTTP ${response.status}）。`);
+  const blob = await response.blob();
+  if (!blob.size) throw new Error(`下载的资源为空：${url}`);
+  return blob;
+}
+
+export async function downloadRecord(source) {
+  const filename = source.pathname.split('/').pop() || 'chart.zip';
+  let name = filename;
+  try { name = decodeURIComponent(filename); } catch { /* Use the original filename. */ }
+  return { name, files: [{ path: name, blob: await fetchImportBlob(source) }] };
+}
+
 window.__simphiUploadFiles = files => {
   const first = files[0];
   const name = first.webkitRelativePath.split('/')[0] || (files.length > 1 ? `${first.name} 等 ${files.length} 个文件` : first.name);
   const record = { name, files: files.map(blob => ({ path: blob.webkitRelativePath || blob.name, blob })) };
-  return run('导入', () => loadRecord({ key: newChartKey(), record, persist: true, allowLoose: true }), 'upload');
+  return run('导入', () => importRecord(record, { allowLoose: true }), 'upload');
 };
 
 window.addEventListener('message', async (event) => {
@@ -212,13 +415,16 @@ window.addEventListener('message', async (event) => {
   const frame = ['downloader-frame', 'phira-frame'].some(id => document.getElementById(id)?.contentWindow === event.source);
   if (!frame && (!window.opener || event.source !== window.opener)) return;
   const name = typeof data.name === 'string' ? data.name : 'chart.pez';
-  const key = typeof data.key === 'string' && data.key ? data.key : newChartKey();
+  const reply = (type, detail) => event.source.postMessage({ type, requestId: data.requestId, ...detail }, event.origin);
   const result = await run('导入', () => {
-    if (!(data.buffer instanceof ArrayBuffer) || !data.buffer.byteLength) throw new Error('收到的谱面包为空。');
-    const record = { name, files: [{ path: name, blob: new Blob([data.buffer]) }] };
-    return loadRecord({ key, record, persist: true });
+    const blob = data.blob instanceof Blob ? data.blob : data.buffer instanceof ArrayBuffer ? new Blob([data.buffer]) : null;
+    if (!blob && typeof data.key === 'string' && data.key) return loadLocal(data.key, data.path);
+    if (!blob?.size) throw new Error('收到的谱面包为空。');
+    const record = { name, files: [{ path: name, blob }] };
+    const sources = Array.isArray(data.sources) ? data.sources : [];
+    return importRecord(record, { sources, onDecision: waiting => reply('simphi-import-decision', { waiting }) });
   }, 'online');
-  event.source.postMessage({ type: 'simphi-import-result', key, requestId: data.requestId, ...result }, event.origin);
+  reply('simphi-import-result', result);
 });
 
 const select = document.getElementById('select-chart');
@@ -231,9 +437,10 @@ render();
 const url = new URL(location.href);
 const hash = new URLSearchParams(url.hash.slice(1));
 const key = url.searchParams.get('importblob') || url.searchParams.get('importBlob') || hash.get('importblob') || hash.get('importBlob');
+const path = url.searchParams.get('importchart');
 const remote = url.searchParams.get('import') || url.searchParams.get('url');
 if (key || remote) {
-  for (const param of ['importblob', 'importBlob', 'import', 'url']) url.searchParams.delete(param);
+  for (const param of ['importblob', 'importBlob', 'importchart', 'import', 'url']) url.searchParams.delete(param);
   if (hash.has('importblob') || hash.has('importBlob')) {
     hash.delete('importblob');
     hash.delete('importBlob');
@@ -241,14 +448,18 @@ if (key || remote) {
   }
   history.replaceState(history.state, '', url);
   void run('导入', async () => {
-    if (key) return loadRecord({ key, record: await readChart(key) });
+    if (key) {
+      const transferred = await takeChartTransfer(key);
+      if (!transferred) return loadLocal(key, path);
+      const { blob, name, sources } = transferred;
+      return importRecord({ name, files: [{ path: name, blob }] }, { sources });
+    }
     const source = new URL(remote, location.href);
-    const response = await fetch(source);
-    if (!response.ok) throw new Error(`下载失败（HTTP ${response.status}）。`);
-    const name = decodeURIComponent(source.pathname.split('/').pop() || 'chart.zip');
-    const record = { name, files: [{ path: name, blob: await response.blob() }] };
-    return loadRecord({ key: newChartKey(), record, persist: true });
-  }, 'link');
+    feedback('正在检查本地谱面库…', 20);
+    await checkOnlineImport();
+    feedback('正在下载谱面文件…', 25);
+    return importRecord(await downloadRecord(source));
+  }, 'link').then(showImportError);
 } else {
   void refresh();
 }
