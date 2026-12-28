@@ -189,7 +189,8 @@ export function unloadResources(simphi, group, looseChart) {
   simphi.main.tmps.bgMusicHack = () => {};
   for (const key of ['lines', 'lineRenderOrder', 'notes', 'taps', 'drags', 'flicks', 'holds',
     'linesReversed', 'notesReversed', 'tapsReversed', 'dragsReversed', 'flicksReversed',
-    'holdsReversed', 'tapholds', 'blockAreas']) {
+    'holdsReversed', 'tapholds', 'blockAreas', '_optimizedActive', '_optimizedPrevious',
+    '_optimizedPendingBad']) {
     if (app[key]) app[key].length = 0;
   }
 
