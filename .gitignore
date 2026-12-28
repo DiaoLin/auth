@@ -62,3 +62,6 @@ desktop.ini
 *.swp
 *.swo
 *.sublime-workspace
+
+# 本地会话交接文档
+/[Hh][Aa][Nn][Dd][Oo][Ff][Ff].[Mm][Dd]
