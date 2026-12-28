@@ -475,64 +475,6 @@
           setBusy(false);
         }
       }
-      function openDB() {
-        return new Promise((resolve, reject) => {
-          const req = indexedDB.open('phi-import-bridge', 1);
-          req.onupgradeneeded = () => {
-            const db = req.result;
-            if (!db.objectStoreNames.contains('blobs')) db.createObjectStore('blobs');
-          };
-          req.onsuccess = () => resolve(req.result);
-          req.onerror = () => reject(req.error || new Error('无法打开本地存储'));
-        });
-      }
-
-      async function storeBlobRecord(key, record) {
-        const db = await openDB();
-        return new Promise((resolve, reject) => {
-          try {
-            const tx = db.transaction('blobs', 'readwrite');
-            tx.objectStore('blobs').put(record, key);
-            tx.oncomplete = () => { try { db.close(); } catch (_) {} resolve(); };
-            tx.onerror = () => { try { db.close(); } catch (_) {} reject(tx.error || new Error('存储失败')); };
-          } catch (e) {
-            try { db.close(); } catch (_) {}
-            reject(e);
-          }
-        });
-      }
-
-      async function handoffToSimulator(blob, filename) {
-        const name = filename || 'chart.pez';
-        const buffer = await blob.arrayBuffer();
-        const key = 'dl_' + Date.now() + '_' + Math.random().toString(36).slice(2, 10);
-
-        // Store in IndexedDB as fallback / standalone import path
-        await storeBlobRecord(key, { name, buffer: buffer.slice(0) });
-
-        const inIframe = (() => { try { return window.parent && window.parent !== window; } catch (_) { return false; } })();
-
-        if (inIframe) {
-          // Primary path in embed: postMessage to parent simulator shell
-          try {
-            window.parent.postMessage({ type: 'simphi-import', name, buffer }, '*');
-          } catch (e) {
-            // If structured clone fails for some reason, fallback: parent can read from indexedDB via importblob? No, parent is already open.
-            // As a fallback, try transferring without assuming same buffer ownership issues.
-            try {
-              window.parent.postMessage({ type: 'simphi-import', name, buffer: buffer.slice(0) }, '*');
-            } catch (_) {
-              console.error('postMessage to parent failed', e);
-            }
-          }
-          return { mode: 'embed', key };
-        }
-
-        // Standalone: navigate to simulator with import key
-        window.location.href = '../index.html?importblob=' + encodeURIComponent(key);
-        return { mode: 'navigate', key };
-      }
-
       async function importChart(item) {
         try {
           setBusy(true);
@@ -540,12 +482,10 @@
           const blob = await fetchChartBlob(item);
           const filename = sanitizeFilename(item.name) + '.pez';
           setStatus('正在导入到模拟器...', '');
-          const result = await handoffToSimulator(blob, filename);
-          if (result.mode === 'embed') {
-            setStatus('已发送到模拟器：' + filename, 'ok');
-          } else {
-            setStatus('正在跳转到模拟器...', 'ok');
-          }
+          const { sendChartToSimulator } = await import('../chart-library.js');
+          const embedded = window.parent !== window;
+          await sendChartToSimulator(blob, filename, embedded);
+          setStatus(embedded ? '已导入到模拟器：' + filename : '正在跳转到模拟器...', 'ok');
         } catch (e) {
           console.error(e);
           setStatus('导入失败：' + (e && e.message || e), 'err');

@@ -16,7 +16,15 @@
     </script>
     <script src="/auth.js"></script>
     <script src="./utils/main.js?v=2"></script>
-    <script type="module" src="./script-1.5.9.2.js?v=2"></script>
+    <script type="module" src="./script-1.5.9.2.js?v=3"></script>
+    <style>
+      .chart-item-child { margin-inline-start: 1.25rem; }
+      .chart-item { flex-wrap: wrap; }
+      .chart-item button { white-space: nowrap; }
+      #resource-feedback { margin: 0 20px; }
+      #resource-feedback[hidden], #upload-feedback[hidden] { display: none; }
+      #local-storage-status:empty { display: none; }
+    </style>
   </head>
 
   <body>
@@ -153,6 +161,7 @@
                       <input type="button" id="btn-rmg" value="资源管理" class="btn-inline" />
                       <input type="button" value="重置页面" onclick="location.reload(true)" class="btn-inline btn-inline-muted" />
                     </div>
+                    <p id="upload-feedback" class="mem-hint" role="status" hidden></p>
                     <div class="field-grid">
                       <label class="field"><span>谱面 Chart</span><select id="select-chart" style="width: 100%"></select></label>
                       <label class="field"><span>音乐 Music</span><select id="select-bgm" style="width: 100%"></select></label>
@@ -311,6 +320,7 @@
             <a id="nav-rmg" class="settings-tab">在线谱面</a>
             <a id="nav-ext" class="settings-tab">本地</a>
           </div>
+          <p id="resource-feedback" class="mem-hint" role="status" hidden></p>
           <div class="view-content settings-body">
             <div id="view-rmg" class="settings-pane">
               <div class="resource-embed-wrap">
@@ -334,12 +344,19 @@
               <div class="settings-layout" id="local-chart-manager">
                 <div class="settings-section">
                   <div class="section-head">
-                    <h3>本地谱面管理 / Loaded Charts</h3>
-                    <p>结算后可在这里导入新谱面或删除旧谱面，无需刷新页面。</p>
+                    <h3>本地谱面库 / Chart Library</h3>
+                    <p>浏览器保存的谱面包会显示在这里。卸载释放内存；删除同时卸载并移除本地副本。</p>
+                  </div>
+                  <div class="section-grid">
+                    <div class="field-row">
+                      <button id="local-upload-file" class="btn-inline" type="button">导入文件</button>
+                      <button id="local-upload-dir" class="btn-inline" type="button">导入文件夹</button>
+                    </div>
                   </div>
                   <div id="local-mem-summary" class="mem-hint" style="margin:0 0 10px"></div>
+                  <p id="local-storage-status" class="mem-hint danger" role="status"></p>
                   <div id="local-chart-list" class="local-chart-list"></div>
-                  <p class="section-note">提示：浏览器内存有限；接近上限时请删除不需要的谱面后再导入。</p>
+                  <p class="section-note">浏览器内存接近上限时，可以先卸载暂时不用的谱面。</p>
                 </div>
               </div>
               <div class="resource-local">
@@ -443,14 +460,9 @@
         const resultImport = document.getElementById('result-import');
         const resultHomeBtn = document.getElementById('result-home');
         const memHint = document.getElementById('mem-hint');
-        const localChartList = document.getElementById('local-chart-list');
         const localMemSummary = document.getElementById('local-mem-summary');
 
         function getSimphi() { return (window).__simphi || null; }
-        function isStopped() {
-          const sp = getSimphi();
-          try { return !!sp?.emitter?.eq?.('stop'); } catch (_) { return false; }
-        }
         function stopIfNeeded() {
           const sp = getSimphi();
           if (!sp) return;
@@ -494,7 +506,7 @@
             ? `内存估算：${fmtMB(info.used)} / ${fmtMB(info.limit)}（${Math.round(info.ratio*100)}%） · 已加载谱面 ${info.chartCount} 首`
             : `已加载谱面 ${info.chartCount} 首 · 音频 ${info.bgmCount} · 图片 ${info.bgCount}（浏览器未提供精确内存值，按数量估算）`;
           const level = memLevel(info);
-          return base + (level === 'danger' ? ' · 内存接近上限，请先删除一首旧谱面。' : level === 'warn' ? ' · 内存偏高，建议删除不需要的谱面。' : '');
+          return base + (level === 'danger' ? ' · 内存接近上限，请先卸载不需要的谱面。' : level === 'warn' ? ' · 内存偏高，可以卸载暂时不用的谱面。' : '');
         }
         function updateMemHints() {
           const info = getMemInfo();
@@ -502,90 +514,8 @@
           const text = memText(info);
           if (memHint) { memHint.textContent = text; memHint.className = 'mem-hint ' + level; }
           if (localMemSummary) { localMemSummary.textContent = text; localMemSummary.className = 'mem-hint ' + level; }
-          if (level === 'danger') maybePromptDelete(info);
-          return info;
         }
-        let deletePromptedAt = 0;
-        function maybePromptDelete(info) {
-          const now = Date.now();
-          if (now - deletePromptedAt < 15000) return;
-          deletePromptedAt = now;
-          renderChartManager();
-          openRmg();
-          try { alert('内存快满了（' + (info.hasPerf ? Math.round(info.ratio*100)+'%' : info.chartCount+' 首谱面') + '），请先删除一首不需要的谱面再导入。'); } catch(_) {}
-        }
-        function renderChartManager() {
-          const sp = getSimphi();
-          if (!localChartList) return;
-          localChartList.innerHTML = '';
-          const charts = sp?.charts;
-          if (!charts || charts.size === 0) {
-            localChartList.innerHTML = '<div class="chart-item"><span class="chart-item-name" style="color:#94a3b8">暂无已加载谱面</span></div>';
-            updateMemHints();
-            return;
-          }
-          const current = sp?.selectchart?.value || '';
-          for (const [name] of charts) {
-            const item = document.createElement('div');
-            item.className = 'chart-item' + (name === current ? ' active' : '');
-            const title = document.createElement('span');
-            title.className = 'chart-item-name';
-            title.textContent = name;
-            title.title = name;
-            const meta = document.createElement('span');
-            meta.className = 'chart-item-meta';
-            meta.textContent = name === current ? '当前' : '';
-            const sel = document.createElement('button');
-            sel.className = 'select-btn'; sel.type = 'button'; sel.textContent = '选择';
-            sel.addEventListener('click', () => {
-              if (sp?.selectchart) {
-                sp.selectchart.value = name;
-                sp.selectchart.dispatchEvent(new Event('change'));
-                renderChartManager();
-                if (msgOut) msgOut.textContent = '已选择：' + name;
-                refreshReady();
-              }
-            });
-            const del = document.createElement('button');
-            del.type = 'button'; del.textContent = '删除';
-            del.addEventListener('click', () => {
-              if (!confirm('删除谱面“' + name + '”？将从本地已加载列表移除。')) return;
-              deleteChart(name);
-            });
-            item.append(title, meta, sel, del);
-            localChartList.appendChild(item);
-          }
-          updateMemHints();
-        }
-        function deleteChart(name) {
-          const sp = getSimphi();
-          if (!sp || !sp.charts) return;
-          if (sp.selectchart && sp.selectchart.value === name && !isStopped()) {
-            alert('当前谱面正在使用中，请先停止后再删除。');
-            return;
-          }
-          sp.charts.delete(name);
-          sp.chartsMD5?.delete?.(name);
-          sp.chartsFormat?.delete?.(name);
-          if (sp.selectchart) {
-            const opts = Array.from(sp.selectchart.options || []);
-            for (const opt of opts) { if (opt.value === name) opt.remove(); }
-            if (sp.selectchart.value === name) {
-              const first = sp.selectchart.options?.[0];
-              sp.selectchart.value = first ? first.value : '';
-              sp.selectchart.dispatchEvent(new Event('change'));
-            }
-          }
-          if (Array.isArray(sp.chartLineDataList)) {
-            for (let i = sp.chartLineDataList.length - 1; i >= 0; i--) {
-              if (sp.chartLineDataList[i]?.chart === name) sp.chartLineDataList.splice(i, 1);
-            }
-          }
-          renderChartManager();
-          refreshReady();
-          if (msgOut) msgOut.textContent = '已删除谱面：' + name;
-        }
-        function showResultOverlay() { renderChartManager(); updateMemHints(); if (resultOverlay) { resultOverlay.classList.add('show'); resultOverlay.setAttribute('aria-hidden','false'); } }
+        function showResultOverlay() { updateMemHints(); if (resultOverlay) { resultOverlay.classList.add('show'); resultOverlay.setAttribute('aria-hidden','false'); } }
         function hideResultOverlay() { if (resultOverlay) { resultOverlay.classList.remove('show'); resultOverlay.setAttribute('aria-hidden','true'); } }
 
         window.addEventListener('simphi-result', () => { showResultOverlay(); });
@@ -669,7 +599,7 @@
         });
 
         window.addEventListener('simphi-play', function () { hideResultOverlay(); });
-        window.addEventListener('simphi-stop', function () { hideResultOverlay(); renderChartManager(); updateMemHints(); });
+        window.addEventListener('simphi-stop', function () { hideResultOverlay(); updateMemHints(); });
 
         if (resultNext) resultNext.addEventListener('click', () => {
           stopIfNeeded();
@@ -678,12 +608,9 @@
           if (landing) landing.classList.remove('hidden');
           closeOverlays();
           refreshReady();
-          renderChartManager();
           if (msgOut) msgOut.textContent = '已停止，可选择下一首或导入新谱面';
         });
         if (resultImport) resultImport.addEventListener('click', () => {
-          renderChartManager();
-          updateMemHints();
           openRmg();
         });
         if (resultHomeBtn) resultHomeBtn.addEventListener('click', () => {
@@ -695,15 +622,10 @@
           refreshReady();
         });
 
-        if (btnRmg) btnRmg.addEventListener('click', () => { renderChartManager(); updateMemHints(); });
-        if (landingRmg) landingRmg.addEventListener('click', () => { renderChartManager(); updateMemHints(); });
-        setInterval(() => {
-          try {
-            if (coverRmg && !coverRmg.classList.contains('fade')) { renderChartManager(); }
-          } catch(_) {}
-        }, 2000);
-        const uploaderEl = document.getElementById('uploader');
-        if (uploaderEl) uploaderEl.addEventListener('change', () => setTimeout(() => { renderChartManager(); updateMemHints(); }, 1000));
+        if (btnRmg) btnRmg.addEventListener('click', updateMemHints);
+        window.addEventListener('simphi-resources-changed', () => { updateMemHints(); refreshReady(); });
+        document.getElementById('local-upload-file').addEventListener('click', () => getSimphi()?.uploader.uploadFile());
+        document.getElementById('local-upload-dir').addEventListener('click', () => getSimphi()?.uploader.uploadDir());
 
         function showTerms(force) {
           if (!termsModal) return;
@@ -757,15 +679,7 @@
         });
 
         function isReady() {
-          // Ready if a chart is selected/loaded or import done
-          if (window.__simphiImportDone) return true;
-          if (selectChart && selectChart.options && selectChart.options.length > 0 && selectChart.value) return true;
-          const t = (msgOut && msgOut.textContent || '').toLowerCase();
-          if (!t) return false;
-          if (t.includes('initialized') || t.includes('initializing')) return false;
-          // when chart loaded, msg-out often shows song info or score info; any non-init state after load is ok
-          // heuristic: if select-chart has options, it's ready
-          return false;
+          return !!getSimphi()?.charts.has(selectChart.value);
         }
 
         function refreshReady() {
@@ -889,7 +803,8 @@
         })();
 
         // Auto-close resource modal after an embedded import completes.
-        window.addEventListener('simphi-import-done', () => {
+        window.addEventListener('simphi-import-done', (event) => {
+          if (event.detail?.source !== 'online') return;
           const cover = document.getElementById('cover-rmg');
           const closeBtn = document.getElementById('close-rmg');
           if (!cover || !closeBtn) return;
@@ -898,6 +813,6 @@
         });
       })();
     </script>
-      <script src="./import-bridge.js"></script>
+      <script type="module" src="./import-bridge.js"></script>
   </body>
 </html>

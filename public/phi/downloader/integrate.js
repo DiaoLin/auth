@@ -46,73 +46,14 @@
     return (name.replace(/[\\/:*?"<>|]+/g, '_') || 'chart') + '.pez';
   }
 
-  function handoffBlob(blob, filename) {
-    const name = filename || guessFilename();
-    const key = 'dl_' + Date.now() + '_' + Math.random().toString(36).slice(2, 10);
-
-    const navigateToSimPhi = () => {
-      window.location.href = '../index.html?importblob=' + encodeURIComponent(key);
-    };
-
-    const storeAndGo = (buffer) => {
-      try {
-        const req = indexedDB.open('phi-import-bridge', 1);
-        req.onupgradeneeded = () => {
-          const db = req.result;
-          if (!db.objectStoreNames.contains('blobs')) db.createObjectStore('blobs');
-        };
-        req.onsuccess = () => {
-          const db = req.result;
-          try {
-            const tx = db.transaction('blobs', 'readwrite');
-            tx.objectStore('blobs').put({ name, buffer }, key);
-            tx.oncomplete = () => { try { db.close(); } catch (_) {} if (!embed) navigateToSimPhi(); };
-            tx.onerror = () => { disarmPlay(); alert('无法传递谱面到模拟器（存储失败）。'); };
-          } catch (e) { disarmPlay(); alert('无法传递谱面到模拟器。'); }
-        };
-        req.onerror = () => { disarmPlay(); alert('无法打开本地存储以传递谱面。'); };
-      } catch (e) { disarmPlay(); console.error(e); }
-    };
-
-    const sendToParent = (buffer) => {
-      try {
-        if (window.parent && window.parent !== window) {
-          window.parent.postMessage({ type: 'simphi-import', name, buffer }, '*');
-          return true;
-        }
-      } catch (_) {}
-      return false;
-    };
-
-    const handleBuffer = (buffer) => {
-      const posted = sendToParent(buffer);
-      if (embed) {
-        // In embed mode, parent import is primary; store fallback silently
-        storeAndGo(buffer);
-        return;
-      }
-      if (posted) {
-        // standalone opened in weird context: still navigate
-        storeAndGo(buffer);
-        return;
-      }
-      storeAndGo(buffer);
-    };
-
-    if (blob && typeof blob.arrayBuffer === 'function') {
-      blob.arrayBuffer().then(handleBuffer).catch((e) => { console.error(e); disarmPlay(); alert('读取谱面包失败'); });
-    } else {
-      disarmPlay();
-      alert('无法读取谱面包');
-    }
-  }
-
   function handlePlayBlob(blob, filename) {
     if (!playArmed) return false;
     disarmPlay();
     if (!blob) return false;
-    try { handoffBlob(blob, filename || guessFilename()); return true; }
-    catch (e) { console.error('[phi-integrate] handoff failed', e); alert('启动模拟器失败'); return true; }
+    import('../chart-library.js').then(({ sendChartToSimulator }) =>
+      sendChartToSimulator(blob, filename || guessFilename(), embed && window.parent !== window)
+    ).catch(error => alert(`无法导入谱面：${error.message || error}`));
+    return true;
   }
 
   // Intercept anchor clicks (FileSaver)
