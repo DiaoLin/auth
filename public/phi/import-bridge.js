@@ -45,25 +45,32 @@ async function getEngine() {
 async function run(action, task, source) {
   if (pending) return { ok: false, error: '有其他资源操作正在进行，请稍后重试。' };
   pending = window.__simphiImportParsing = true;
-  feedback(`正在${action}…`, 15);
-  signal('import-parsing');
-  render();
+  let detail;
+  let result;
   try {
-    const detail = await task();
-    feedback(`${action}完成。`, 100);
-    if (source) signal('import-done', { source, ...detail });
-    return { ok: true };
+    feedback(`正在${action}…`, 15);
+    signal('import-parsing');
+    render();
+    detail = await task();
+    result = { ok: true };
   } catch (error) {
-    const message = `${action}失败：${error.message || error}`;
-    feedback(message, 0, true);
-    if (source) signal('import-error', { source, message });
-    return { ok: false, error: message };
+    result = { ok: false, error: `${action}失败：${error.message || error}` };
   } finally {
     pending = window.__simphiImportParsing = false;
-    signal('resources-changed');
-    render();
-    void refresh();
   }
+
+  const message = result.error ?? `${action}完成。`;
+  feedback(message, result.ok ? 100 : 0, !result.ok);
+  const engine = window.__simphi?.main;
+  if (engine?.chartResources.ready) engine.sendText(message);
+  signal('resources-changed');
+  render();
+  void refresh();
+  if (source) {
+    if (result.ok) signal('import-done', { source, ...detail });
+    else signal('import-error', { source, message });
+  }
+  return result;
 }
 
 async function loadRecord({ key, record, persist = false, allowLoose = false }) {
