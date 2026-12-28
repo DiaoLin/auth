@@ -5,6 +5,7 @@ import { savePlay, stagePlay } from './play-history.js';
 const charts = new Map();
 const ratings = ['Φ', 'V', 'S', 'A', 'B', 'C', 'F'];
 let active;
+let pendingResult;
 let requestedPersistence = false;
 
 export function registerPlayChart(key, chart) {
@@ -25,6 +26,7 @@ function playId() {
 }
 
 export function beginPlay(key, data, name, level, fileId, modifiers) {
+  discardPlay();
   const chart = charts.get(key);
   active = {
     id: playId(),
@@ -63,6 +65,7 @@ export function failPlay() {
 
 export function discardPlay() {
   active = undefined;
+  pendingResult = undefined;
 }
 
 function reportStorageError(error) {
@@ -73,8 +76,9 @@ function reportStorageError(error) {
 export function finishPlay(stat, noteCount) {
   const play = active;
   if (!play) return;
-  discardPlay();
+  active = undefined;
   const { id, startedAt, startedClock, pausedAt, pausedMs, modifiers, chart, shape, failed } = play;
+  if (modifiers.autoPlay) return;
   const { maxcombo: maxCombo, perfect, good, noteRank, cumDisp, numDisp } = stat;
   const bad = noteRank[6];
   const miss = noteRank[2];
@@ -93,15 +97,23 @@ export function finishPlay(stat, noteCount) {
     scoreNoteCount: Number.isFinite(stat.numOfNotes) ? stat.numOfNotes : null,
     completed: !failed,
     fullCombo: !failed && noteCount > 0 && !bad && !miss && perfect + good === noteCount,
-    countsTowardsBest: !failed && !modifiers.autoPlay && !modifiers.dynamicScore && !modifiers.gauge && !modifiers.reversed,
+    countsTowardsBest: !failed && !modifiers.dynamicScore && !modifiers.gauge && !modifiers.reversed,
     judgments: { noteRank: [...noteRank], perfect, good, bad, miss, cumDisp, numDisp, averageOffsetMs: numDisp ? cumDisp / numDisp * 1000 : null },
     chart: { ...chart, version: chartVersion(chart) },
   };
+  // The engine can still stop or restart during the transition to the result screen.
+  pendingResult = { record, shape };
+}
+
+window.addEventListener('simphi-result', () => {
+  if (!pendingResult) return;
+  const { record, shape } = pendingResult;
+  pendingResult = undefined;
   stagePlay(record);
   const write = shape ? shape.then(fingerprint => {
     if (fingerprint) {
       record.chart.fingerprint = fingerprint;
-      record.chart.uniqueFingerprint = !chart.multiple;
+      record.chart.uniqueFingerprint = !record.chart.multiple;
       stagePlay(record);
     }
     return savePlay(record);
@@ -111,4 +123,4 @@ export function finishPlay(stat, noteCount) {
     requestedPersistence = true;
     void navigator.storage?.persist?.().catch(() => {});
   }
-}
+});
