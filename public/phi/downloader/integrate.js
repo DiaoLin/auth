@@ -6,13 +6,11 @@ export const embedded = window.parent !== window;
 if (new URLSearchParams(location.search).get('embed')) document.documentElement.classList.add('phi-embed');
 
 export async function deliverOfficialChart({ song, difficulty, downloadOnly, build, save, status }) {
-  // The catalog has a stable song ID, but no immutable package revision. The export worker
-  // generates its own random chart ID, and version.txt labels the catalog, not these bytes.
-  const source = { provider: 'official', id: JSON.stringify([song.id, difficulty]), name: song.name, level: difficulty };
+  const chart = { name: song.name, level: difficulty };
   try {
     if (!downloadOnly) {
       status('正在检查本地谱面库…');
-      const decision = await checkOnlineImport(source);
+      const decision = await checkOnlineImport(chart);
       if (decision.action === 'cancel') {
         status('已取消导入。');
         return;
@@ -32,6 +30,7 @@ export async function deliverOfficialChart({ song, difficulty, downloadOnly, bui
       return;
     }
     status('正在导入到模拟器…');
+    const source = { ...chart, provider: 'official', id: JSON.stringify([song.id, difficulty]) };
     const result = await sendChartToSimulator(blob, fileName, embedded, [source]);
     status(result?.cancelled ? '已取消导入。' : !embedded ? '正在跳转到模拟器…'
       : result.reused ? '已使用本地副本。' : `已导入 ${fileName}`);
