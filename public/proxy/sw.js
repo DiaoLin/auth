@@ -42,14 +42,13 @@ self.basePath = basePath;
 
 self.$scramjet = {
     files: {
-        wasm: location.origin + basePath + "vendor/scramjet.wasm.wasm",
+        wasm: basePath + "vendor/scramjet.wasm.wasm",
         sync: location.origin + basePath + "vendor/scramjet.sync.js",
     }
 };
 
 importScripts(basePath + "vendor/scramjet.all.js");
 importScripts(basePath + "vendor/bare-mux-index.js");
-// sw-version: 2026-04-11-fix1
 
 const { ScramjetServiceWorker } = $scramjetLoadWorker();
 const scramjet = new ScramjetServiceWorker({
@@ -59,49 +58,6 @@ const scramjet = new ScramjetServiceWorker({
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 
-let wispConfig = { wispurl: null, servers: [], autoswitch: true };
-
-async function pingServer(url) {
-    return new Promise(resolve => {
-        const start = Date.now();
-        try {
-            const ws = new WebSocket(url);
-            const t = setTimeout(() => { try { ws.close(); } catch {} resolve({ url, success: false, latency: null }); }, 3000);
-            ws.onopen = () => { clearTimeout(t); try { ws.close(); } catch {} resolve({ url, success: true, latency: Date.now() - start }); };
-            ws.onerror = () => { clearTimeout(t); resolve({ url, success: false, latency: null }); };
-        } catch { resolve({ url, success: false, latency: null }); }
-    });
-}
-
-function notifyClients(msg) {
-    self.clients.matchAll().then(clients => clients.forEach(c => c.postMessage(msg)));
-}
-
-async function proactiveCheck() {
-    if (!wispConfig.autoswitch || !wispConfig.servers?.length) return;
-    const results = await Promise.all(wispConfig.servers.map(s => pingServer(s.url)));
-    const currentOk = results.find(r => r.url === wispConfig.wispurl)?.success;
-    if (!currentOk) {
-        const best = results.filter(r => r.success).sort((a,b) => a.latency - b.latency)[0];
-        if (best) {
-            wispConfig.wispurl = best.url;
-            notifyClients({ type: 'wispChanged', url: best.url, name: wispConfig.servers.find(s => s.url === best.url)?.name || 'Server', latency: best.latency });
-        }
-    }
-}
-
-self.addEventListener("message", ({ data }) => {
-    if (data.type === "config") {
-        if (data.wispurl) wispConfig.wispurl = data.wispurl;
-        if (data.servers?.length) { wispConfig.servers = data.servers; if (wispConfig.autoswitch) setTimeout(proactiveCheck, 500); }
-        if (typeof data.autoswitch !== 'undefined') wispConfig.autoswitch = data.autoswitch;
-    } else if (data.type === "ping") {
-        pingServer(wispConfig.wispurl).then(result => notifyClients({ type: 'pingResult', ...result }));
-    }
-});
-
-// THE CORRECT PATTERN: scramjet.fetch(event) handles everything internally.
-// BareMux transport is set on the client side — the SW does not manage connections.
 self.addEventListener("fetch", event => {
     if (isAdBlocked(event.request.url)) {
         event.respondWith(new Response(null, { status: 204 }));

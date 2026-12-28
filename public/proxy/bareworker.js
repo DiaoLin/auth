@@ -80,7 +80,7 @@ async function handleWebsocket(message, port, transport) {
     }
   };
 
-  const [data, close] = transport.connect(
+  const [data, close] = await transport.connect(
     new URL(message.websocket.url),
     message.websocket.protocols,
     message.websocket.requestHeaders,
