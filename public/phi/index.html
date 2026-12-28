@@ -29,6 +29,10 @@
       .action-status { margin: 0; overflow-wrap: anywhere; }
       .action-status:empty { display: none; }
       .chart-item .action-status:not(:empty) { display: block; margin-top: 6px; }
+      .local-chart-controls { margin-bottom: 14px; }
+      .local-chart-actions { flex-wrap: nowrap; overflow-x: auto; margin-bottom: 0; }
+      .local-chart-actions > button { flex: none; white-space: nowrap; }
+      #resource-feedback:not(:empty) { margin-top: 6px; }
       #import-progress-text { margin-top: 8px; color: #d7fafe; font-weight: 500; }
       #import-progress-text.danger { color: #fda4af; }
       body.phi-rotated .landing-card > #import-progress-text { grid-column: 2; grid-row: 4; margin: 4px 0 0; }
@@ -352,17 +356,15 @@
                     <h3>本地谱面库 / Chart Library</h3>
                     <p>查看本地谱面及游玩成绩。卸载释放内存；删除谱面包会移除本地副本，保留游玩记录。</p>
                   </div>
-                  <div class="section-grid">
-                    <div class="field-row">
+                  <div class="local-chart-controls">
+                    <div class="field-row local-chart-actions">
                       <button id="local-upload-file" class="btn-inline" type="button">导入文件</button>
                       <button id="local-upload-dir" class="btn-inline" type="button">导入文件夹</button>
-                      <span id="resource-feedback" class="action-status mem-hint" role="status"></span>
-                    </div>
-                    <div class="field-row">
                       <button id="export-play-json" class="btn-inline" type="button">导出游玩记录 JSON</button>
                       <button id="export-play-csv" class="btn-inline" type="button">导出游玩记录 CSV</button>
                       <button id="clear-play-history" class="btn-inline" type="button" disabled>清空游玩记录</button>
                     </div>
+                    <p id="resource-feedback" class="action-status mem-hint" role="status"></p>
                   </div>
                   <div id="local-mem-summary" class="mem-hint" style="margin:0 0 10px"></div>
                   <p id="local-storage-status" class="mem-hint danger" role="status"></p>

@@ -1,7 +1,8 @@
 import { chartVersion, playableMatch, sameChartVersion, versionLabel } from './chart-identity.js';
-import { betterPlay, deletePlay, deletePlays, exportPlays, listPlays, listPlaySummaries, onHistoryChange } from './play-history.js';
+import { betterPlay, deletePlay, deletePlays, exportPlays, listPlays, listPlaySummaries, onHistoryChange, restorePendingPlays } from './play-history.js';
 import { phiNotice, showPhiDialog } from './dialog.js';
 
+const OPENED_HISTORY = 'simphi-opened-play-history';
 const date = value => new Date(value).toLocaleString('zh-CN', { hour12: false });
 const score = value => String(value).padStart(7, '0');
 const percent = value => `${(value * 100).toFixed(2)}%`;
@@ -93,6 +94,10 @@ export function createPlayHistoryView(render) {
   panel.setAttribute('aria-label', '谱面游玩记录');
   let summaries = [];
   let opened;
+  try {
+    const id = sessionStorage.getItem(OPENED_HISTORY);
+    if (id) opened = { id };
+  } catch { /* The panel still works without restoring its state on reload. */ }
   let toggle;
   let pageRequest = 0;
   let refreshRequest = 0;
@@ -155,7 +160,9 @@ export function createPlayHistoryView(render) {
     ++pageRequest;
     opened = undefined;
     toggle?.setAttribute('aria-expanded', 'false');
+    toggle = undefined;
     panel.remove();
+    try { sessionStorage.removeItem(OPENED_HISTORY); } catch { /* The panel is already closed. */ }
   }
 
   function decorate(header, chart, matches, id, orphan = false) {
@@ -185,6 +192,7 @@ export function createPlayHistoryView(render) {
       if (opened?.id === id) return close();
       close();
       opened = { id, revision };
+      try { sessionStorage.setItem(OPENED_HISTORY, id); } catch { /* The panel still opens. */ }
       toggle = control;
       control.setAttribute('aria-expanded', 'true');
       row.append(panel);
@@ -207,9 +215,13 @@ export function createPlayHistoryView(render) {
     document.getElementById(`export-play-${format}`).addEventListener('click', () => downloadHistory(format));
   }
   clear.addEventListener('click', () => confirmDelete('清空游玩记录', '删除此浏览器中的所有游玩记录，包括已删除谱面的记录？', () => deletePlays()));
-  window.addEventListener('simphi-history-error', ({ detail }) => { status.textContent = `无法保存游玩记录：${detail}`; });
+  function showSaveError(detail) {
+    status.textContent = `无法保存游玩记录：${detail}`;
+  }
+  window.addEventListener('simphi-history-error', ({ detail }) => showSaveError(detail));
   onHistoryChange(refresh);
   window.addEventListener('focus', refresh);
+  void restorePendingPlays().catch(error => showSaveError(error.message || error));
   void refresh();
 
   return {
@@ -230,7 +242,7 @@ export function createPlayHistoryView(render) {
       return groups;
     },
     afterRender() {
-      if (opened && !panel.isConnected) close();
+      if (toggle && !panel.isConnected) close();
     },
   };
 }

@@ -1,6 +1,6 @@
 import { fingerprintChartShape } from './chart-fingerprint.js';
 import { chartVersion, memoryChartSnapshot } from './chart-identity.js';
-import { savePlay } from './play-history.js';
+import { savePlay, stagePlay } from './play-history.js';
 
 const charts = new Map();
 const ratings = ['Φ', 'V', 'S', 'A', 'B', 'C', 'F'];
@@ -95,10 +95,17 @@ export function finishPlay(stat, noteCount) {
     fullCombo: !failed && noteCount > 0 && !bad && !miss && perfect + good === noteCount,
     countsTowardsBest: !failed && !modifiers.autoPlay && !modifiers.dynamicScore && !modifiers.gauge && !modifiers.reversed,
     judgments: { noteRank: [...noteRank], perfect, good, bad, miss, cumDisp, numDisp, averageOffsetMs: numDisp ? cumDisp / numDisp * 1000 : null },
+    chart: { ...chart, version: chartVersion(chart) },
   };
-  const snapshot = { ...chart, version: chartVersion(chart) };
-  const write = chart.fingerprint ? savePlay({ ...record, chart: snapshot }) : Promise.resolve(shape).then(fingerprint =>
-    savePlay({ ...record, chart: { ...snapshot, fingerprint, uniqueFingerprint: !chart.multiple && Boolean(fingerprint) } }));
+  stagePlay(record);
+  const write = shape ? shape.then(fingerprint => {
+    if (fingerprint) {
+      record.chart.fingerprint = fingerprint;
+      record.chart.uniqueFingerprint = !chart.multiple;
+      stagePlay(record);
+    }
+    return savePlay(record);
+  }) : savePlay(record);
   void write.catch(reportStorageError);
   if (!requestedPersistence) {
     requestedPersistence = true;

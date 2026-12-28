@@ -3,6 +3,7 @@ import { strongSourceKey } from './chart-identity.js';
 const plays = 'plays';
 const summaries = 'chartSummaries';
 const sync = 'sync';
+const pendingPrefix = 'simphi-pending-play:';
 let database;
 const changes = new EventTarget();
 const channel = globalThis.BroadcastChannel && new BroadcastChannel('phi-play-history');
@@ -85,6 +86,28 @@ function emptySummary(key) {
   return { key, count: 0, latest: 0, best: null };
 }
 
+// A reload can abort an IndexedDB transaction. Keep each finished play in this tab until it commits.
+export function stagePlay(play) {
+  try {
+    sessionStorage.setItem(pendingPrefix + play.id, JSON.stringify(play));
+  } catch { /* IndexedDB can still save the play if session storage is unavailable. */ }
+}
+
+export async function restorePendingPlays() {
+  let keys;
+  try {
+    keys = Object.keys(sessionStorage).filter(key => key.startsWith(pendingPrefix));
+  } catch { return; }
+  const pending = [];
+  for (const key of keys) {
+    try {
+      const play = JSON.parse(sessionStorage.getItem(key));
+      if (play?.id === key.slice(pendingPrefix.length) && Array.isArray(play.chart?.sources)) pending.push(play);
+    } catch { /* Skip malformed entries so the other plays can still be recovered. */ }
+  }
+  await Promise.all(pending.map(savePlay));
+}
+
 export async function savePlay(play) {
   const key = chartKey(play.chart);
   await transact([plays, summaries, sync], 'readwrite', tx => {
@@ -100,6 +123,7 @@ export async function savePlay(play) {
       };
     };
   });
+  try { sessionStorage.removeItem(pendingPrefix + play.id); } catch { /* Already committed. */ }
   historyChanged();
 }
 
