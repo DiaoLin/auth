@@ -23,7 +23,14 @@
       .chart-item button { white-space: nowrap; }
       #resource-feedback { margin: 0 20px; }
       #resource-feedback[hidden], #upload-feedback[hidden] { display: none; }
-      #local-storage-status:empty { display: none; }
+      #local-storage-status:empty, #local-history-status:empty { display: none; }
+      .play-history-summary, .play-history-panel { flex: 0 0 100%; }
+      .play-history-summary, .play-history-entry p { margin: 0; }
+      .play-history-panel { padding-block: .5rem; border-top: 1px solid #64748b; }
+      .play-history-panel h4 { margin: 0 0 .5rem; }
+      .play-history-entry { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .65rem; padding-block: .5rem; }
+      .play-history-entry + .play-history-entry { border-top: 1px solid #64748b55; }
+      .play-history-entry p:first-child { width: 100%; }
     </style>
   </head>
 
@@ -345,16 +352,20 @@
                 <div class="settings-section">
                   <div class="section-head">
                     <h3>本地谱面库 / Chart Library</h3>
-                    <p>浏览器保存的谱面包会显示在这里。卸载释放内存；删除同时卸载并移除本地副本。</p>
+                    <p>查看本地谱面及游玩成绩。卸载释放内存；删除谱面包会移除本地副本，保留游玩记录。</p>
                   </div>
                   <div class="section-grid">
                     <div class="field-row">
                       <button id="local-upload-file" class="btn-inline" type="button">导入文件</button>
                       <button id="local-upload-dir" class="btn-inline" type="button">导入文件夹</button>
+                      <button id="export-play-json" class="btn-inline" type="button">导出游玩记录 JSON</button>
+                      <button id="export-play-csv" class="btn-inline" type="button">导出游玩记录 CSV</button>
+                      <button id="clear-play-history" class="btn-inline" type="button" disabled>清空游玩记录</button>
                     </div>
                   </div>
                   <div id="local-mem-summary" class="mem-hint" style="margin:0 0 10px"></div>
                   <p id="local-storage-status" class="mem-hint danger" role="status"></p>
+                  <p id="local-history-status" class="mem-hint danger" role="status"></p>
                   <div id="local-chart-list" class="local-chart-list"></div>
                   <p class="section-note">浏览器内存接近上限时，可以先卸载暂时不用的谱面。</p>
                 </div>

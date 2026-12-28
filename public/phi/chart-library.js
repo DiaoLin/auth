@@ -1,3 +1,5 @@
+import { sourceKey, titleKey } from './chart-identity.js';
+
 const DB_NAME = 'phi-import-bridge';
 const FILES = 'blobs';
 const LIBRARY = 'library';
@@ -17,19 +19,6 @@ function describe(record, key) {
   return { key, name: String(record?.name || key), size };
 }
 
-export function sourceKey({ provider, id }) {
-  return JSON.stringify([provider, String(id)]);
-}
-
-export function titleKey({ name, level }) {
-  const normalize = text => String(text ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
-  const title = normalize(name);
-  const difficulty = normalize(level);
-  if (title && difficulty && difficulty !== '-') {
-    return JSON.stringify([title, difficulty.match(/^(ez|hd|in|at|sp|legacy)\b/)?.[0] || difficulty]);
-  }
-}
-
 function addMetadata(metadata, { sources = [], ...fingerprints }) {
   const allSources = new Map();
   for (const source of [...(metadata.sources || []), ...sources]) {
@@ -45,9 +34,9 @@ function addMetadata(metadata, { sources = [], ...fingerprints }) {
 
 function openLibrary() {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 3);
+    const request = indexedDB.open(DB_NAME, 4);
     let blocked = false;
-    request.onupgradeneeded = () => {
+    request.onupgradeneeded = ({ oldVersion }) => {
       const db = request.result;
       const files = db.objectStoreNames.contains(FILES)
         ? request.transaction.objectStore(FILES) : db.createObjectStore(FILES);
@@ -61,9 +50,19 @@ function openLibrary() {
           cursor.continue();
         };
       }
-      for (const index of ['sourceKeys', 'titles', 'chartShapes']) library.createIndex(index, index, { multiEntry: true });
-      for (const index of ['digest', 'content']) library.createIndex(index, index);
-      db.createObjectStore(TRANSFERS).createIndex('expires', 'expires');
+      if (oldVersion < 3) {
+        for (const index of ['sourceKeys', 'titles', 'chartShapes']) library.createIndex(index, index, { multiEntry: true });
+        for (const index of ['digest', 'content']) library.createIndex(index, index);
+        db.createObjectStore(TRANSFERS).createIndex('expires', 'expires');
+      } else {
+        // Rebuild title keys for difficulty strings where the code is not the prefix.
+        library.openCursor().onsuccess = event => {
+          const cursor = event.target.result;
+          if (!cursor) return;
+          cursor.update(addMetadata(cursor.value, {}));
+          cursor.continue();
+        };
+      }
     };
     request.onsuccess = () => {
       const db = request.result;
@@ -103,6 +102,10 @@ async function transact(stores, mode, operation) {
 
 export function listCharts() {
   return transact(LIBRARY, 'readonly', tx => tx.objectStore(LIBRARY).getAll());
+}
+
+export function readChartMetadata(key) {
+  return transact(LIBRARY, 'readonly', tx => tx.objectStore(LIBRARY).get(key));
 }
 
 export function findCharts(index, value) {

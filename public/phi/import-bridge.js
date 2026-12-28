@@ -1,8 +1,11 @@
-import { deleteChart, findCharts, listCharts, newChartKey, packageDigest, readChart, readCompleteChart, saveNewChart, takeChartTransfer, titleKey, updateChartMetadata } from './chart-library.js';
+import { deleteChart, findCharts, listCharts, newChartKey, packageDigest, readChart, readChartMetadata, readCompleteChart, saveNewChart, takeChartTransfer, updateChartMetadata } from './chart-library.js';
+import { chartSnapshot, memoryChartSnapshot, titleKey } from './chart-identity.js';
 import { chartKeys, decodeResources, inspectResources, installResources, releaseUninstalled, selectChart, unloadResources } from './chart-resources.js';
 import { fingerprintCharts } from './chart-fingerprint.js';
 import { checkOnlineImport, chooseLocal } from './online-import.js';
 import { phiNotice, showPhiDialog } from './dialog.js';
+import { forgetPlayChart, registerPlayChart } from './play-capture.js';
+import { createPlayHistoryView } from './play-history-view.js';
 
 const list = document.getElementById('local-chart-list');
 const storageStatus = document.getElementById('local-storage-status');
@@ -10,7 +13,8 @@ const groups = new Map();
 let saved = [];
 let pending = false;
 let refreshVersion = 0;
-const initialIndex = listCharts().then(backfill).catch(error => console.warn('无法读取谱面索引：', error));
+const playHistory = createPlayHistoryView(render);
+const initialIndex = listCharts().then(backfill).then(refresh).catch(error => console.warn('无法读取谱面索引：', error));
 
 function feedback(text, percent, error = false) {
   const progress = document.getElementById('import-progress');
@@ -78,7 +82,17 @@ async function run(action, task, source) {
   return { ...result, ...detail };
 }
 
-async function loadRecord({ key, record, path, decoded }) {
+function registerGroup(simphi, group, metadata) {
+  if (!group || !metadata) return;
+  group.metadata = metadata;
+  for (const key of chartKeys(simphi, group)) {
+    const path = key.slice(group.prefix.length);
+    const chart = metadata.charts?.find(chart => chart.path === path) || { path };
+    registerPlayChart(key, chartSnapshot(metadata, chart));
+  }
+}
+
+async function loadRecord({ key, record, path, decoded, metadata }) {
   if (!record) throw new Error('找不到该谱面包，可能已在其他页面删除。');
   const simphi = await getEngine();
   const existing = groups.get(key);
@@ -94,7 +108,17 @@ async function loadRecord({ key, record, path, decoded }) {
     }
     return { name: existing.name };
   }
-  const { entries } = decoded ?? await decodeResources(simphi, await inspectResources(simphi, record));
+  metadata ??= await readChartMetadata(key);
+  if (!decoded) {
+    const inspection = await inspectResources(simphi, record);
+    if (!metadata?.indexed) {
+      const fingerprints = await fingerprintCharts(inspection, metadata?.digest || await packageDigest(record));
+      if (metadata) await updateChartMetadata(key, fingerprints);
+      metadata = { ...metadata, ...fingerprints };
+    }
+    decoded = await decodeResources(simphi, inspection);
+  }
+  const { entries } = decoded;
   const name = record.name || String(key);
   const group = entries.some(entry => entry.type === 'chart') ? { key, name, prefix: `@pack/${newChartKey()}/` } : null;
   try {
@@ -104,7 +128,10 @@ async function loadRecord({ key, record, path, decoded }) {
     throw error;
   }
   installResources(simphi, entries, group, path);
-  if (group) groups.set(key, group);
+  if (group) {
+    registerGroup(simphi, group, { ...metadata, key, name });
+    groups.set(key, group);
+  }
   return { name };
 }
 
@@ -123,9 +150,17 @@ function sourceLinks(sources, charts, localCharts = charts) {
 }
 
 async function reusePackage({ metadata, record }, sources, charts = metadata.charts || []) {
-  const links = sourceLinks(sources, charts, metadata.charts || charts);
+  let links = sourceLinks(sources, charts, metadata.charts || charts);
   const result = await loadRecord({ key: metadata.key, record, path: links[0]?.path || metadata.charts?.[0]?.path });
-  if (links.length) await updateChartMetadata(metadata.key, { sources: links });
+  if (!charts.length && sources.length) {
+    const indexed = await readChartMetadata(metadata.key);
+    links = sourceLinks(sources, indexed?.charts || []);
+    if (links[0]?.path) await loadRecord({ key: metadata.key, record, path: links[0].path });
+  }
+  if (links.length) {
+    await updateChartMetadata(metadata.key, { sources: links });
+    registerGroup(window.__simphi, groups.get(metadata.key), await readChartMetadata(metadata.key));
+  }
   return { ...result, reused: true };
 }
 
@@ -218,7 +253,7 @@ async function importRecord(record, { sources = [], allowLoose = false, onDecisi
     return reusePackage(duplicate, sources, metadata.charts);
   }
   try {
-    return await loadRecord({ key, record, path, decoded });
+    return await loadRecord({ key, record, path, decoded, metadata });
   } catch (error) {
     await deleteChart(key);
     throw error;
@@ -230,6 +265,7 @@ async function removeLoaded(key, looseChart) {
   if (!group && !looseChart) return;
   const simphi = await getEngine();
   await simphi.main.chartResources.stop();
+  for (const chart of chartKeys(simphi, group)) forgetPlayChart(chart);
   unloadResources(simphi, group, looseChart);
   groups.delete(key);
 }
@@ -264,10 +300,17 @@ function render() {
   const sizeText = bytes => bytes ? ` · ${(bytes / 1048576).toFixed(1)} MB` : '';
   const names = new Map(Array.from(simphi?.selectchart.options || [], option => [option.value, option.textContent]));
   const labels = new Map(saved.map(item => [item.key, item]));
-  for (const [key, group] of groups) {
-    if (!labels.has(key)) labels.set(key, group);
+  const associated = new Set();
+  function addHistory(row, chart, siblings = []) {
+    const matches = playHistory.matches(chart, siblings);
+    for (const item of matches) associated.add(item.key);
+    playHistory.decorate(row, chart, matches, JSON.stringify([chart.libraryKey, chart.path]));
   }
-  for (const { key, name, size } of labels.values()) {
+  for (const [key, group] of groups) {
+    if (!labels.get(key)?.charts?.length) labels.set(key, group.metadata);
+  }
+  for (const metadata of labels.values()) {
+    const { key, name, size } = metadata;
     const group = groups.get(key);
     const keys = chartKeys(simphi, group);
     const selected = keys.includes(current);
@@ -291,13 +334,25 @@ function render() {
       });
     }));
     rows.push(row);
-    if (keys.length > 1) {
-      for (const chart of keys) {
-        const child = makeRow(names.get(chart) || chart.slice(group.prefix.length), chart === current ? '当前谱面' : '', chart === current);
-        child.classList.add('chart-item-child');
-        child.append(button('选择', () => selectChart(simphi, chart)));
-        rows.push(child);
+    const charts = new Map((metadata.charts || []).map(chart => [chart.path, chart]));
+    for (const key of keys) {
+      const path = key.slice(group.prefix.length);
+      if (!charts.has(path)) charts.set(path, { path });
+    }
+    const snapshots = [...charts.values()].map(chart => chartSnapshot(metadata, chart));
+    for (const snapshot of snapshots) {
+      if (charts.size === 1) {
+        addHistory(row, snapshot);
+        continue;
       }
+      const loaded = group && group.prefix + snapshot.path;
+      const label = `${snapshot.name}${snapshot.level ? ` · ${snapshot.level}` : ''}`;
+      const child = makeRow(label, loaded === current ? '当前谱面' : '', loaded === current);
+      child.classList.add('chart-item-child');
+      if (keys.includes(loaded)) child.append(button('选择', () => selectChart(simphi, loaded)));
+      else child.append(button('加载此谱面', () => run('加载', () => loadLocal(key, snapshot.path), 'library')));
+      addHistory(child, snapshot, snapshots);
+      rows.push(child);
     }
   }
   for (const key of simphi?.charts.keys() || []) {
@@ -305,9 +360,17 @@ function render() {
     const name = names.get(key) || key;
     const row = makeRow(name, '仅在内存中', current === key);
     row.append(button('选择', () => selectChart(simphi, key)), button('卸载', () => run('卸载', () => removeLoaded(null, key))));
+    addHistory(row, memoryChartSnapshot(key, name, '', simphi.chartsMD5.get(key)));
+    rows.push(row);
+  }
+  for (const entries of playHistory.orphanGroups(associated)) {
+    const { chart, key } = entries[0];
+    const row = makeRow(`${chart.name}${chart.level ? ` · ${chart.level}` : ''}`, '历史记录（谱面已删除）', false);
+    playHistory.decorate(row, chart, entries, key, true);
     rows.push(row);
   }
   list.replaceChildren(...(rows.length ? rows : [makeRow('暂无本地谱面', '', false)]));
+  playHistory.afterRender();
 }
 
 async function refresh() {
@@ -316,6 +379,9 @@ async function refresh() {
     const records = await listCharts();
     if (version !== refreshVersion) return;
     saved = records.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'));
+    for (const metadata of saved) {
+      if (metadata.charts?.length) registerGroup(window.__simphi, groups.get(metadata.key), metadata);
+    }
     storageStatus.textContent = '';
   } catch (error) {
     if (version !== refreshVersion) return;

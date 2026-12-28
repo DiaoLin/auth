@@ -1,4 +1,5 @@
-import { findCharts, listCharts, packageDigest, readCompleteChart, sourceKey, titleKey, updateChartMetadata } from './chart-library.js';
+import { findCharts, listCharts, packageDigest, readCompleteChart, updateChartMetadata } from './chart-library.js';
+import { sameSource, strongSourceKey, titleKey } from './chart-identity.js';
 import { showPhiDialog } from './dialog.js';
 
 export function packageVersion(checksum) {
@@ -43,7 +44,8 @@ export async function chooseLocal({ title, message, matches, continueLabel, defa
 }
 
 export async function checkOnlineImport(source = {}) {
-  const identity = source.id == null || !source.provider ? null : sourceKey(source);
+  const official = source.provider === 'official';
+  const identity = strongSourceKey(source);
   const title = titleKey(source);
   const checksum = source.version?.kind === 'package-sha256' ? source.version.value : null;
   if (!identity && !title && !checksum) {
@@ -52,7 +54,7 @@ export async function checkOnlineImport(source = {}) {
     return { action: 'continue' };
   }
   const [identified, exact, weak] = await Promise.all([
-    identity ? findCharts('sourceKeys', identity) : [],
+    identity && !official ? findCharts('sourceKeys', identity) : [],
     checksum ? findChecksumMatches(checksum) : [],
     title ? findCharts('titles', title) : [],
   ]);
@@ -64,19 +66,27 @@ export async function checkOnlineImport(source = {}) {
     const guaranteedBytes = checksum && metadata.digest === checksum;
     if (metadata.incomplete || (metadata.indexed && !metadata.charts?.length) ||
         (!guaranteedBytes && !metadata.charts?.length) || !await readCompleteChart(metadata)) continue;
-    const links = metadata.sources?.filter(saved => identity && sourceKey(saved) === identity) || [];
+    const links = metadata.sources?.filter(saved => sameSource(source, saved)) || [];
     const same = links.find(saved => compareVersions(source.version, saved.version) === 'same');
     const link = same || links.at(-1);
-    const weakMatch = [...(metadata.charts || []), ...(metadata.sources || [])].find(chart => titleKey(chart) === title);
+    const weakMatch = title && [...(metadata.charts || []), ...(metadata.sources || [])].find(chart => titleKey(chart) === title);
     const path = (link || weakMatch)?.path || metadata.charts?.[0]?.path;
-    const version = guaranteedBytes ? 'same'
+    const version = guaranteedBytes || official && link ? 'same'
       : link ? compareVersions(source.version, link.version) : 'weak';
-    matches.push({ metadata, path, version });
+    matches.push({ metadata, path, version, guaranteedBytes });
   }
   const same = matches.filter(match => match.version === 'same');
-  if (same.length) return chooseLocal({ title: '本地已有同版本',
-    message: `本地已有可用的同版本谱面包：${same.map(match => match.metadata.name).join('、')}。`,
-    matches: same, continueLabel: '重新下载' });
+  if (same.length) {
+    const decision = await chooseLocal({ title: official ? '本地已有此官谱' : '本地已有同版本',
+      message: `本地已有可用的${official ? '官谱' : '同版本谱面包'}：${same.map(match => match.metadata.name).join('、')}。`,
+      matches: same, continueLabel: '重新下载' });
+    const match = same.find(item => item.metadata.key === decision.key);
+    if (match?.guaranteedBytes && identity && !match.metadata.sources?.some(saved => sameSource(source, saved) &&
+        compareVersions(source.version, saved.version) === 'same')) {
+      await updateChartMetadata(decision.key, { sources: [{ ...source, path: decision.path }] });
+    }
+    return decision;
+  }
   const identifiedMatches = matches.filter(match => match.version !== 'weak');
   if (identifiedMatches.length) {
     const unknown = identifiedMatches.some(match => match.version === 'unknown');

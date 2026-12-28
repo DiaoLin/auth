@@ -10,6 +10,10 @@ function fingerprint(value) {
   return sha256(encoder.encode(json));
 }
 
+export function fingerprintChartShape(chart, offset = 0) {
+  return fingerprint({ ...chart, offset: chart.offset + offset / 1000 || 0 });
+}
+
 export async function fingerprintCharts({ entries }, digest) {
   const info = entries.flatMap(entry => entry.type === 'info' ? entry.data : entry.info || []);
   const lines = entries.flatMap(entry => entry.type === 'line' ? entry.data : entry.line || []);
@@ -65,8 +69,7 @@ export async function fingerprintCharts({ entries }, digest) {
     const settings = Object.assign({}, ...info.filter(row => row.chart === path.trim()).map(row =>
       Object.fromEntries(Object.entries(row).filter(([, value]) => value != null))));
     const { name, level, offset = 0, aspectRatio, noteScale, backgroundDim } = settings;
-    const offsetSeconds = entry.data.offset + offset / 1000;
-    const shape = await fingerprint({ ...entry.data, offset: offsetSeconds || 0 });
+    const shape = await fingerprintChartShape(entry.data, offset);
     const pick = (type, candidates) => {
       // The simulator applies the last reference that resolves, with a same-folder fallback.
       const refs = info.filter(row => row.chart === path.trim() && row[type]).map(row => row[type]);
