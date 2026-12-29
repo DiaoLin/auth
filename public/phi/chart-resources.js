@@ -190,7 +190,8 @@ export function unloadResources(simphi, group, looseChart) {
   for (const key of ['lines', 'lineRenderOrder', 'notes', 'taps', 'drags', 'flicks', 'holds',
     'linesReversed', 'notesReversed', 'tapsReversed', 'dragsReversed', 'flicksReversed',
     'holdsReversed', 'tapholds', 'blockAreas', '_optimizedActive', '_optimizedPrevious',
-    '_optimizedPendingBad']) {
+    '_optimizedPendingBad', '_optimizedDrawDrags', '_optimizedDrawTaps', '_optimizedDrawFlicks',
+    '_optimizedFallbackDrags', '_optimizedFallbackTaps', '_optimizedFallbackFlicks']) {
     if (app[key]) app[key].length = 0;
   }
 
