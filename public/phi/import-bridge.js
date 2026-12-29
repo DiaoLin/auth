@@ -1,4 +1,4 @@
-import { deleteChart, findCharts, listCharts, newChartKey, packageDigest, readChart, readChartMetadata, readCompleteChart, saveNewChart, takeChartTransfer, updateChartMetadata } from './chart-library.js';
+import { deleteChart, fetchImportBlob, findCharts, listCharts, newChartKey, packageDigest, readChart, readChartMetadata, readCompleteChart, saveNewChart, takeChartTransfer, updateChartMetadata } from './chart-library.js';
 import { chartSnapshot, memoryChartSnapshot, titleKey } from './chart-identity.js';
 import { chartKeys, decodeResources, inspectResources, installResources, releaseUninstalled, selectChart, unloadResources } from './chart-resources.js';
 import { fingerprintCharts } from './chart-fingerprint.js';
@@ -497,13 +497,7 @@ export async function importOnlineFiles(getSources, fetchRecord) {
   return showImportError(result);
 }
 
-export async function fetchImportBlob(url) {
-  const response = await fetch(url, { cache: 'reload', signal: AbortSignal.timeout?.(90000) });
-  if (!response.ok) throw new Error(`下载 ${url} 失败（HTTP ${response.status}）。`);
-  const blob = await response.blob();
-  if (!blob.size) throw new Error(`下载的资源为空：${url}`);
-  return blob;
-}
+export { fetchImportBlob } from './chart-library.js';
 
 export async function downloadRecord(source) {
   const filename = source.pathname.split('/').pop() || 'chart.zip';
@@ -522,7 +516,7 @@ window.__simphiUploadFiles = (files, statusId = 'upload-feedback') => {
 window.addEventListener('message', async (event) => {
   const data = event.data;
   if (data?.type !== 'simphi-import' || event.origin !== location.origin) return;
-  const frame = ['downloader-frame', 'phira-frame'].some(id => document.getElementById(id)?.contentWindow === event.source);
+  const frame = ['online-frame', 'downloader-frame', 'phira-frame', 'phitogether-frame'].some(id => document.getElementById(id)?.contentWindow === event.source);
   if (!frame && (!window.opener || event.source !== window.opener)) return;
   const name = typeof data.name === 'string' ? data.name : 'chart.pez';
   const reply = (type, detail) => event.source.postMessage({ type, requestId: data.requestId, ...detail }, event.origin);

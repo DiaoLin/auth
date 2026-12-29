@@ -197,6 +197,14 @@ export async function packageDigest(record) {
   if (files.length === 1) return sha256(await files[0].blob.arrayBuffer());
 }
 
+export async function fetchImportBlob(url) {
+  const response = await fetch(url, { cache: 'reload', signal: AbortSignal.timeout?.(90000) });
+  if (!response.ok) throw new Error(`下载 ${url} 失败（HTTP ${response.status}）。`);
+  const blob = await response.blob();
+  if (!blob.size) throw new Error(`下载的资源为空：${url}`);
+  return blob;
+}
+
 function notifySimulator(data, onProgress) {
   const requestId = newChartKey();
   return new Promise((resolve, reject) => {
