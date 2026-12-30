@@ -28,14 +28,16 @@ function playId() {
 export function beginPlay(key, data, name, level, fileId, modifiers) {
   discardPlay();
   const chart = charts.get(key);
+  const snapshot = chart || memoryChartSnapshot(key, name, level, fileId);
   active = {
     id: playId(),
     startedAt: Date.now(),
     startedClock: performance.now(),
     pausedMs: 0,
     modifiers,
-    chart: chart || memoryChartSnapshot(key, name, level, fileId),
-    shape: !chart?.fingerprint && fingerprintChartShape(data, modifiers.offsetMs).catch(() => undefined),
+    chart: snapshot,
+    shape: !snapshot.fingerprint && chartVersion(snapshot) !== 'official' &&
+      fingerprintChartShape(data, modifiers.offsetMs).catch(() => undefined),
   };
 }
 

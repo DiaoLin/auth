@@ -1,30 +1,33 @@
 import { chartFiles } from './chart-library.js';
+import { fallbackAsset } from './chart-fingerprint.js';
+import { restoreChart } from './chart-reader-core.js';
 
-const ARCHIVE_NAME = /\.(zip|pez|psz)$/i;
-
-function isArchive(path, buffer) {
-  const header = new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 4));
-  return ARCHIVE_NAME.test(path) || (header[0] === 0x50 && header[1] === 0x4b &&
-    ((header[2] === 3 && header[3] === 4) || (header[2] === 5 && header[3] === 6)));
-}
-
-function unpack(pathname, buffer) {
+function readInWorker(message, transfer = []) {
+  const inspection = message.inspectCharts;
+  const action = inspection ? '读取谱面' : '解压';
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./assets/zip.worker-DUtxEvpc.js?v=2', import.meta.url));
-    const timer = setTimeout(() => finish(new Error(`解压超时：${pathname}`)), 90000);
-    function finish(error, files) {
+    let worker;
+    try {
+      worker = new Worker(new URL('./assets/zip.worker-DUtxEvpc.js?v=3', import.meta.url));
+    } catch (error) {
+      if (inspection) resolve({ unavailable: true });
+      else reject(error);
+      return;
+    }
+    const timer = setTimeout(() => finish(new Error(`${action}超时`)), inspection ? 150000 : 90000);
+    function finish(error, result) {
       clearTimeout(timer);
       worker.terminate();
       if (error) reject(error);
-      else resolve(files);
+      else resolve(result);
     }
     worker.onmessage = ({ data }) => {
-      finish(data.error ? new Error(`无法解压 ${pathname}：${data.error}`) : null, data.files);
+      finish(data.error ? new Error(data.error) : null, data);
     };
-    worker.onerror = () => finish(new Error(`无法启动解压程序：${pathname}`));
-    worker.onmessageerror = () => finish(new Error(`无法读取解压结果：${pathname}`));
+    worker.onerror = () => inspection ? finish(null, { unavailable: true }) : finish(new Error(`无法启动${action}程序`));
+    worker.onmessageerror = () => finish(new Error(`无法接收${action}结果`));
     try {
-      worker.postMessage({ managed: true, pathname, buffer }, [buffer]);
+      worker.postMessage(message, transfer);
     } catch (error) {
       finish(error);
     }
@@ -47,35 +50,33 @@ export function releaseUninstalled(entries) {
   }
 }
 
-export async function inspectResources(simphi, record) {
-  const entries = [];
-  let hasArchive = false;
-  const readFile = simphi.main.chartResources.readFile;
-  async function inspect(file) {
-    const entry = await readFile(file, true);
-    if (entry.deferred || entry.type === 'unknown') entry.file = file;
-    entries.push(entry);
+export async function inspectResources(record, options = {}) {
+  const files = chartFiles(record);
+  const result = await readInWorker({ inspectCharts: true, files, options });
+  if (result.unavailable) {
+    const { inspectChartFiles } = await import('./chart-inspection.js');
+    return inspectChartFiles(files, options, async file => {
+      const { files } = await readInWorker({ managed: true, ...file }, [file.buffer]);
+      return files;
+    });
   }
-
-  for (const file of chartFiles(record)) {
-    const buffer = await file.blob.arrayBuffer();
-    if (isArchive(file.path, buffer)) {
-      hasArchive = true;
-      for (const item of await unpack(file.path, buffer)) await inspect(item);
-    } else {
-      await inspect({ pathname: file.path, buffer });
-    }
-  }
-  return { entries, hasArchive };
+  return result;
 }
 
 export async function decodeResources(simphi, inspection, allowLoose) {
+  const engine = simphi.main.chartResources;
   const entries = [];
   const invalid = [];
   let incomplete = false;
   try {
     for (const entry of inspection.entries) {
-      const decoded = entry.file ? await simphi.main.chartResources.readFile(entry.file) : entry;
+      let decoded = entry;
+      if (entry.deferred) decoded = await engine.readFile(entry.file);
+      // Extensionless media still gets a decode attempt; a failed chart parse need not be repeated.
+      if (entry.type === 'unknown') {
+        const media = await engine.readMedia(entry.file);
+        if (media.type !== 'unknown' || media.data) decoded = media;
+      }
       if (decoded.type === 'unknown') {
         if (decoded.data) invalid.push(entry.pathname);
         if (entry.deferred) incomplete = true;
@@ -83,6 +84,7 @@ export async function decodeResources(simphi, inspection, allowLoose) {
         if (entry.deferred && decoded.type !== entry.type) {
           incomplete = true;
         }
+        if (decoded.type === 'chart') restoreChart(decoded);
         entries.push(decoded);
       }
     }
@@ -94,11 +96,6 @@ export async function decodeResources(simphi, inspection, allowLoose) {
     releaseUninstalled(entries);
     throw error;
   }
-}
-
-export function fallbackAsset(chart, keys) {
-  const folder = path => path.slice(0, path.lastIndexOf('/') + 1);
-  return keys.find(key => folder(key) === folder(chart)) ?? (keys.length === 1 ? keys[0] : undefined);
 }
 
 function remapRows(rows, prefix) {

@@ -1,7 +1,6 @@
 import { deleteChart, fetchImportBlob, findCharts, listCharts, newChartKey, packageDigest, readChart, readChartMetadata, readCompleteChart, saveNewChart, takeChartTransfer, updateChartMetadata } from './chart-library.js';
 import { chartSnapshot, memoryChartSnapshot, titleKey } from './chart-identity.js';
 import { chartKeys, decodeResources, inspectResources, installResources, releaseUninstalled, selectChart, unloadResources } from './chart-resources.js';
-import { fingerprintCharts } from './chart-fingerprint.js';
 import { checkOnlineImport, chooseLocal } from './online-import.js';
 import { phiNotice, showPhiDialog } from './dialog.js';
 import { forgetPlayChart, registerPlayChart } from './play-capture.js';
@@ -116,27 +115,28 @@ async function loadRecord({ key, record, path, decoded, metadata }) {
     return { name: existing.name };
   }
   metadata ??= await readChartMetadata(key);
+  let fingerprints;
   if (!decoded) {
-    const inspection = await inspectResources(simphi, record);
-    if (!metadata?.indexed) {
-      const fingerprints = await fingerprintCharts(inspection, metadata?.digest || await packageDigest(record));
-      if (metadata) await updateChartMetadata(key, fingerprints);
-      metadata = { ...metadata, ...fingerprints };
-    }
+    const fingerprint = !metadata?.indexed;
+    const inspection = await inspectResources(record, { fingerprint, sources: metadata?.sources,
+      digest: fingerprint ? metadata?.digest || await packageDigest(record) : undefined });
     decoded = await decodeResources(simphi, inspection);
+    fingerprints = inspection.metadata;
+    if (fingerprints) fingerprints.incomplete ||= decoded.incomplete;
   }
   const { entries } = decoded;
   const name = record.name || String(key);
   const group = entries.some(entry => entry.type === 'chart') ? { key, name, prefix: `@pack/${newChartKey()}/` } : null;
   try {
     await simphi.main.chartResources.stop();
+    if (fingerprints && metadata) await updateChartMetadata(key, fingerprints);
   } catch (error) {
     releaseUninstalled(entries);
     throw error;
   }
   installResources(simphi, entries, group, path);
   if (group) {
-    registerGroup(simphi, group, { ...metadata, key, name });
+    registerGroup(simphi, group, { ...metadata, ...fingerprints, key, name });
     groups.set(key, group);
   }
   return { name };
@@ -225,8 +225,9 @@ async function importRecord(record, { progress, sources = [], allowLoose = false
     progress('正在加载本地副本…');
     return reusePackage(exact, sources);
   }
-  const inspection = await inspectResources(simphi, record);
-  const metadata = await fingerprintCharts(inspection, digest);
+  progress('正在解析谱面…');
+  const inspection = await inspectResources(record, { fingerprint: true, digest, sources });
+  const { metadata } = inspection;
   // Only the first import during migration may need to wait for the one-time old-library scan.
   await initialIndex;
   const migrated = await findPackage('digest', digest);
@@ -444,14 +445,15 @@ async function backfill(records) {
       const record = await readCompleteChart(item);
       if (!record) continue;
       const digest = item.digest || await packageDigest(record);
-      let metadata = { indexed: true, digest };
+      let metadata = { digest };
       try {
-        const engine = await getEngine();
-        metadata = await fingerprintCharts(await inspectResources(engine, record), digest);
+        await getEngine();
+        ({ metadata } = await inspectResources(record, { fingerprint: true, digest, sources: item.sources, metadataOnly: true }));
       } catch (error) {
         console.warn(`无法为“${item.name}”建立谱面内容索引：`, error);
       }
-      await updateChartMetadata(item.key, metadata);
+      // A foreground load may have indexed and decoded this package while the scan was running.
+      await updateChartMetadata(item.key, metadata, { unindexedOnly: true });
     } catch (error) {
       console.warn('无法补建本地谱面索引：', error);
     }

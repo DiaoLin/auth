@@ -28,7 +28,7 @@ function addMetadata(metadata, { sources = [], ...fingerprints }) {
   Object.assign(metadata, fingerprints, { sources: [...allSources.values()] });
   metadata.sourceKeys = [...new Set(metadata.sources.map(sourceKey))];
   metadata.titles = [...new Set([...(metadata.charts || []), ...metadata.sources].map(titleKey).filter(Boolean))];
-  metadata.chartShapes = [...new Set((metadata.charts || []).map(chart => chart.shape))];
+  metadata.chartShapes = [...new Set((metadata.charts || []).map(chart => chart.shape).filter(Boolean))];
   return metadata;
 }
 
@@ -134,12 +134,12 @@ export function saveChart(key, record, metadata = {}) {
   });
 }
 
-export function updateChartMetadata(key, metadata) {
+export function updateChartMetadata(key, metadata, { unindexedOnly = false } = {}) {
   return transact(LIBRARY, 'readwrite', tx => {
     const store = tx.objectStore(LIBRARY);
     const request = store.get(key);
     request.onsuccess = () => {
-      if (request.result) store.put(addMetadata(request.result, metadata));
+      if (request.result && (!unindexedOnly || !request.result.indexed)) store.put(addMetadata(request.result, metadata));
     };
   });
 }

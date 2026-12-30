@@ -28,11 +28,22 @@ async function unpackChartArchive({pathname,buffer}) {
     }
   }
   await walk(pathname, buffer);
-  self.postMessage({files}, files.map(file => file.buffer));
+  return files;
+}
+function inspectCharts({ files, options }) {
+  import('../chart-inspection.js').then(async ({ inspectChartFiles }) => {
+    const result = await inspectChartFiles(files, options, unpackChartArchive);
+    const transfer = result.entries?.flatMap(entry => entry.file ? [entry.file.buffer] : []) || [];
+    self.postMessage(result, transfer);
+  }, () => self.postMessage({ unavailable: true }))
+    .catch(error => self.postMessage({ error: error.message || String(error) }));
 }
 self.addEventListener("message", event => {
-  if (event.data.managed) {
-    unpackChartArchive(event.data).catch(error => self.postMessage({error: error.message || String(error)}));
+  if (event.data.inspectCharts) {
+    inspectCharts(event.data);
+  } else if (event.data.managed) {
+    unpackChartArchive(event.data).then(files => self.postMessage({files}, files.map(file => file.buffer)))
+      .catch(error => self.postMessage({error: error.message || String(error)}));
   } else {
     kt++;
     zt(event.data);
