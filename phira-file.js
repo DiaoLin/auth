@@ -44,7 +44,8 @@ export async function proxyPhiraFile(req, res) {
       if (!isAllowed(url)) throw new Error('upstream redirect host not allowed');
     }
 
-    if (!upstream.ok) {
+    // This endpoint requests a whole file. An upstream 206 must not become a cacheable 200.
+    if (!upstream.ok || upstream.status === 206) {
       await upstream.body?.cancel();
       return res.status(502).json({ ok: false, error: `upstream ${upstream.status}` });
     }
