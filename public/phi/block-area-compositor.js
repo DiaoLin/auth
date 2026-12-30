@@ -18,6 +18,22 @@ void main() {
   gl_FragColor = color;
 }`;
 
+const MASKED_BLIT = `
+precision highp float;
+varying highp vec2 uv;
+uniform sampler2D source;
+uniform sampler2D mask;
+uniform int maskChannel;
+void main() {
+  vec4 color = texture2D(source, uv);
+  vec3 effectMask = texture2D(mask, uv).rgb;
+  float clip = maskChannel == 0 ? max(effectMask.r, max(effectMask.g, effectMask.b)) : texture2D(mask, uv).a;
+  color.rgb *= clip;
+  color.a *= clip;
+  if (color.a <= 0.0) discard;
+  gl_FragColor = color;
+}`;
+
 // Canvas 2D still draws the chart. Only the layers on either side of the
 // disabled effect are uploaded; shader passes stay on the noise renderer's GL.
 export class BlockAreaCompositor {
@@ -31,8 +47,15 @@ export class BlockAreaCompositor {
     this.layer = gl.createTexture();
     this.scene = this.createTarget();
     this.snapshot = this.createTarget();
+    this.effect = this.createTarget();
+    this.compositeProgram = null;
+    this.compositePosition = -1;
+    this.compositeSource = null;
+    this.compositeMask = null;
+    this.compositeMaskChannel = null;
     this.width = 0;
     this.height = 0;
+    this.effectScale = 1;
     this.ready = false;
     this.split = false;
     this.configureTexture(this.layer);
@@ -40,7 +63,16 @@ export class BlockAreaCompositor {
 
   static create(gl, compile, quad) {
     const program = compile(VERTEX, BLIT);
-    return program ? new BlockAreaCompositor(gl, program, quad) : null;
+    if (!program) return null;
+    const compositor = new BlockAreaCompositor(gl, program, quad);
+    compositor.compositeProgram = compile(VERTEX, MASKED_BLIT);
+    if (compositor.compositeProgram) {
+      compositor.compositePosition = gl.getAttribLocation(compositor.compositeProgram, 'position');
+      compositor.compositeSource = gl.getUniformLocation(compositor.compositeProgram, 'source');
+      compositor.compositeMask = gl.getUniformLocation(compositor.compositeProgram, 'mask');
+      compositor.compositeMaskChannel = gl.getUniformLocation(compositor.compositeProgram, 'maskChannel');
+    }
+    return compositor;
   }
 
   createTarget() {
@@ -74,15 +106,20 @@ export class BlockAreaCompositor {
     return complete;
   }
 
-  begin(width, height) {
+  begin(width, height, effectScale = 1) {
     const { gl } = this;
     this.split = false;
     if (!this.layer || gl.isContextLost() || gl.drawingBufferWidth !== width || gl.drawingBufferHeight !== height) return false;
-    if (width !== this.width || height !== this.height) {
+    effectScale = effectScale < 1 ? 0.5 : 1;
+    if (width !== this.width || height !== this.height || effectScale !== this.effectScale) {
       this.width = width;
       this.height = height;
+      this.effectScale = effectScale;
+      const effectWidth = Math.max(1, Math.floor(width * effectScale));
+      const effectHeight = Math.max(1, Math.floor(height * effectScale));
       this.ready = this.resizeTarget(this.scene, width, height) &&
-        this.resizeTarget(this.snapshot, Math.max(1, Math.floor(width / 6)), Math.max(1, Math.floor(height / 6)));
+        this.resizeTarget(this.snapshot, Math.max(1, Math.floor(width / 6)), Math.max(1, Math.floor(height / 6))) &&
+        this.resizeTarget(this.effect, effectWidth, effectHeight);
     }
     return this.ready;
   }
@@ -127,9 +164,13 @@ export class BlockAreaCompositor {
     ctx.clearRect(0, 0, this.width, this.height);
   }
 
-  drawMasked(masks, disabled) {
+  drawMasked(masks, disabled, target = this.scene) {
     const { gl, width, height } = this;
     const { width: maskWidth, height: maskHeight, rgba, auxRgba } = masks;
+    const targetWidth = target.width || width;
+    const targetHeight = target.height || height;
+    const scaleX = targetWidth / width;
+    const scaleY = targetHeight / height;
     const bands = 8;
     const regions = [];
     let area = 0;
@@ -166,7 +207,8 @@ export class BlockAreaCompositor {
     } else if (regions.length) {
       gl.enable(gl.SCISSOR_TEST);
       for (const { left, right, startY, endY } of regions) {
-        gl.scissor(left, startY, right - left, endY - startY);
+        gl.scissor(Math.floor(left * scaleX), Math.floor(startY * scaleY),
+          Math.ceil((right - left) * scaleX), Math.ceil((endY - startY) * scaleY));
         gl.drawArrays(gl.TRIANGLES, 0, 6);
       }
       gl.disable(gl.SCISSOR_TEST);
@@ -192,6 +234,39 @@ export class BlockAreaCompositor {
   preparePostInput() {
     // Chart shaders use top-origin UVs for both sampling and procedural effects.
     this.blit(this.scene.texture, this.postTarget, { flipY: true, straightAlpha: true });
+  }
+
+  beginEffect() {
+    const { gl, effect } = this;
+    if (this.effectScale >= 1 || !this.compositeProgram || !effect?.framebuffer) return this.scene;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, effect.framebuffer);
+    gl.viewport(0, 0, effect.width, effect.height);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    return effect;
+  }
+
+  compositeEffect(maskTexture, maskChannel = 0) {
+    const { gl, effect } = this;
+    if (this.effectScale >= 1 || !this.compositeProgram || !effect?.framebuffer || !maskTexture) return;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.scene.framebuffer);
+    gl.viewport(0, 0, this.width, this.height);
+    gl.useProgram(this.compositeProgram);
+    gl.uniform1i(this.compositeSource, 0);
+    gl.uniform1i(this.compositeMask, 1);
+    gl.uniform1i(this.compositeMaskChannel, maskChannel);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, effect.texture);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, maskTexture);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, maskChannel === 1 ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
+    gl.enableVertexAttribArray(this.compositePosition);
+    gl.vertexAttribPointer(this.compositePosition, 2, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.disableVertexAttribArray(this.compositePosition);
+    gl.disable(gl.BLEND);
   }
 
   present() {
