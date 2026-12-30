@@ -1,6 +1,40 @@
-import { findCharts, listCharts, packageDigest, readCompleteChart, updateChartMetadata } from './chart-library.js';
+import { fetchImportBlob, findCharts, listCharts, packageDigest, readCompleteChart, updateChartMetadata } from './chart-library.js';
 import { sameSource, strongSourceKey, titleKey } from './chart-identity.js';
 import { showPhiDialog } from './dialog.js';
+
+function downloadError(error) {
+  if (error.name === 'TimeoutError') return '请求超时';
+  if (error.name === 'TypeError') return '网络连接失败或请求被浏览器拦截';
+  return error.message || String(error);
+}
+
+export async function fetchPhiraChart(file) {
+  if (!file) throw new Error('该谱面没有可用的文件链接。');
+  const url = new URL(file, 'https://phira.5wyxi.com');
+  let proxyError;
+  try {
+    const proxyUrl = `/api/phira/file?url=${encodeURIComponent(url.href)}`;
+    const response = await fetch(proxyUrl, { redirect: 'error', cache: 'reload', signal: AbortSignal.timeout?.(90000) });
+    if (!response.ok) {
+      const detail = await response.json().catch(() => null);
+      throw new Error(`HTTP ${response.status}${detail?.error ? `，${detail.error}` : ''}`);
+    }
+    if (/^(text\/html|application\/json)\b/i.test(response.headers.get('content-type') || '')) {
+      throw new Error('代理返回了网页或错误信息');
+    }
+    const blob = await response.blob();
+    if (!blob.size) throw new Error('代理返回的文件为空');
+    return blob;
+  } catch (error) {
+    proxyError = downloadError(error);
+  }
+
+  try {
+    return await fetchImportBlob(url);
+  } catch (error) {
+    throw new Error(`Phira 代理下载失败（${proxyError}）。Phira 直连下载失败（${downloadError(error)}）。`, { cause: error });
+  }
+}
 
 export function packageVersion(checksum) {
   if (typeof checksum === 'string' && /^[a-f\d]{64}$/i.test(checksum)) {

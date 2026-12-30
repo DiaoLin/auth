@@ -1,4 +1,4 @@
-import { checkOnlineImport, packageVersion } from '../online-import.js';
+import { checkOnlineImport, fetchPhiraChart, packageVersion } from '../online-import.js';
 import { fetchImportBlob, sendChartToSimulator, useChartInSimulator } from '../chart-library.js';
 import { phiNotice } from '../dialog.js';
 
@@ -366,19 +366,6 @@ function sourceFor(item, chart, path = '') {
   };
 }
 
-async function fetchPhiraChart(item) {
-  const fileUrl = String(item.charts[0].file);
-  try {
-    const proxyUrl = `/api/phira/file?url=${encodeURIComponent(fileUrl)}`;
-    const response = await fetch(proxyUrl, { credentials: 'same-origin', cache: 'reload', signal: AbortSignal.timeout?.(90000) });
-    if (response.ok) {
-      const blob = await response.blob();
-      if (blob.size) return blob;
-    }
-  } catch (_) { /* Fall back to the public API URL. */ }
-  return fetchImportBlob(fileUrl);
-}
-
 function resourceReferences(chartText) {
   const references = { music: new Set(), image: new Set() };
   try {
@@ -483,7 +470,8 @@ async function buildPhiZone(item, chart, progress) {
 async function buildPackage(item, chart, progress) {
   if (item.provider === 'phitogether') return buildPhiTogether(item, chart, progress);
   if (item.provider === 'phizone') return buildPhiZone(item, chart, progress);
-  return { blob: await fetchPhiraChart(item), path: packageName(item, chart) };
+  progress('正在下载 Phira 谱面文件…');
+  return { blob: await fetchPhiraChart(chart.file), path: packageName(item, chart) };
 }
 
 function downloadBlob(blob, filename) {
